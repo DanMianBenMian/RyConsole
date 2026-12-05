@@ -24,12 +24,14 @@
 #import <fcntl.h>
 #import <unistd.h>
 #import <errno.h>
+#import <dlfcn.h>
 #import <string.h>
 #import <signal.h>
 #import <sched.h>
 #import <pthread.h>
 #import <sys/mman.h>
 #import <sys/sysctl.h>
+#import <sys/mount.h>
 
 static NSDictionary *rymErr(NSString *what) {
     return @{@"ok":@NO, @"error":what, @"errno":@(errno)};
@@ -393,8 +395,10 @@ static NSDictionary *rym_nanosleep(NSNumber *sec, NSNumber *nsec) {
     return nanosleep(&ts, NULL) != 0 ? rymErr(@"nanosleep failed") : rymOK(@{});
 }
 static NSDictionary *rym_sched(NSNumber *set, NSNumber *policy) {
-    if ([set boolValue]) return sched_setscheduler(0, [policy intValue], NULL) != 0 ? rymErr(@"sched_setscheduler failed") : rymOK(@{});
-    return rymOK(@{@"policy":@(sched_getscheduler(0))});
+    int (*setter)(int, int, const void*) = (int (*)(int,int,const void*))dlsym(RTLD_DEFAULT, "sched_setscheduler");
+    int (*getter)(int) = (int (*)(int))dlsym(RTLD_DEFAULT, "sched_getscheduler");
+    if ([set boolValue]) return (!setter || setter(0, [policy intValue], NULL) != 0) ? rymErr(@"sched_setscheduler failed") : rymOK(@{});
+    return rymOK(@{@"policy":@(getter ? getter(0) : -1)});
 }
 static NSDictionary *rym_yield(void) { sched_yield(); return rymOK(@{}); }
 
