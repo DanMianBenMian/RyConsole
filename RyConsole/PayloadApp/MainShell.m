@@ -847,30 +847,61 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
 
 #pragma mark - 设置
 
+// ===== V2.6.0 设置页：图标选项卡 → 二级页面（左上角返回）=====
+@interface RYSubPaneVC : UIViewController
+@property (nonatomic, copy) NSString *paneKey;
+@property (nonatomic, weak) id host;   // RYSettingsPane，供事件回传
+@end
+
 @interface RYSettingsPane : UIView <UITextFieldDelegate, UIDocumentPickerDelegate>
 @property (nonatomic, strong) UITextField *portField;
 @property (nonatomic, strong) UITextField *timeoutField;
-// V2.5.0 渐进式披露：分组展开状态
-@property (nonatomic, assign) BOOL expCommon;
-@property (nonatomic, assign) BOOL expCert;
-@property (nonatomic, assign) BOOL expMaint;
-@property (nonatomic, assign) BOOL expAbout;
-// V2.5.0 证书配置：0=p12, 1=provision
-@property (nonatomic, assign) NSInteger certPickKind;
+@property (nonatomic, assign) NSInteger certPickKind;   // 0=p12, 1=provision
+// 二级页面上的控件引用（present 期间有效）
+@property (nonatomic, strong) UIButton *certP12Btn;
+@property (nonatomic, strong) UIButton *certProvBtn;
+@property (nonatomic, strong) UILabel *certDetailLabel;
 - (UIViewController *)ry_topVC;
+@end
+
+// ---------- 二级页面容器 ----------
+@implementation RYSubPaneVC
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = RY_BG;
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
+        initWithImage:[UIImage systemImageNamed:@"chevron.left"]
+        style:UIBarButtonItemStylePlain target:self action:@selector(back)];
+    self.navigationItem.leftBarButtonItem.tintColor = RY_ACCENT;
+}
+- (void)back { [self dismissViewControllerAnimated:YES completion:nil]; }
 @end
 
 @implementation RYSettingsPane
 
-// V2.5.0：渐进式披露分组头（点一下展开/收起）
-- (UIButton *)sectionHeader:(NSString *)title tag:(NSInteger)tag expanded:(BOOL)exp {
-    UIButton *b = [UIButton buttonWithType:UIButtonTypeSystem];
+// ---------- 主设置页：4 个图标选项卡 ----------
+- (UIButton *)menuRow:(NSString *)title icon:(NSString *)icon tag:(NSInteger)tag {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
     b.tag = tag;
+    b.backgroundColor = RY_PANEL;
+    b.layer.cornerRadius = 12.0f;
+    b.layer.borderWidth = 0.5f;
+    b.layer.borderColor = RY_BORDER.CGColor;
     b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    b.titleLabel.font = ryUI(13.5f, UIFontWeightMedium);
-    [b setTitle:[NSString stringWithFormat:@"%@ %@", exp ? @"▾" : @"▸", title] forState:UIControlStateNormal];
-    [b setTitleColor:RY_ACCENT forState:UIControlStateNormal];
-    [b addTarget:self action:@selector(toggleSection:) forControlEvents:UIControlEventTouchUpInside];
+    b.contentEdgeInsets = UIEdgeInsetsMake(0, 14, 0, 14);
+    UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:icon]];
+    iv.tintColor = RY_ACCENT;
+    iv.frame = CGRectMake(16, 13, 22, 22);
+    [b addSubview:iv];
+    UILabel *t = ryLabel(title, 13.5f, RY_TEXT, NO);
+    t.frame = CGRectMake(50, 12, 220, 24);
+    [b addSubview:t];
+    UIImageView *chev = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"]];
+    chev.tintColor = RY_MUTED;
+    chev.frame = CGRectMake(0, 15, 14, 14);
+    chev.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    [b addSubview:chev];
+    [b addTarget:self action:@selector(openPane:) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:b];
     return b;
 }
@@ -879,87 +910,14 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     self = [super initWithFrame:frame];
     if (self) {
         self.backgroundColor = RY_BG;
-        _expCommon = YES;   // 常用默认展开，其余收起
-        _expCert = NO; _expMaint = NO; _expAbout = NO;
-
         UILabel *h = ryLabel(@"设置", 15.0f, RY_TEXT, NO);
         h.font = ryUI(15.0f, UIFontWeightMedium);
         h.frame = CGRectMake(kPad, 10.0f, 120.0f, 20.0f);
         [self addSubview:h];
-
-        // ---- 分组 1：常用（默认展开）----
-        [self sectionHeader:@"常用" tag:9301 expanded:_expCommon];
-        UIView *p1 = ryPanel(self);
-        p1.tag = 9200;
-        UILabel *l1 = ryLabel(@"Autorun 端口", 12.0f, RY_TEXT, NO);
-        l1.tag = 9201; [p1 addSubview:l1];
-        self.portField = [[UITextField alloc] init];
-        self.portField.keyboardType = UIKeyboardTypeNumberPad;
-        self.portField.font = ryMono(13.0f);
-        self.portField.textColor = RY_TEXT;
-        self.portField.backgroundColor = RY_PANEL2;
-        self.portField.layer.borderColor = RY_BORDER.CGColor;
-        self.portField.layer.borderWidth = 0.5f;
-        self.portField.layer.cornerRadius = 6.0f;
-        self.portField.textAlignment = NSTextAlignmentCenter;
-        NSInteger savedPort = [[NSUserDefaults standardUserDefaults] integerForKey:@"ryc_port"];
-        self.portField.text = [NSString stringWithFormat:@"%d", savedPort > 0 ? (int)savedPort : 8899];
-        self.portField.tag = 9202; [p1 addSubview:self.portField];
-
-        UILabel *l11 = ryLabel(@"默认执行超时 (ms)", 12.0f, RY_TEXT, NO);
-        l11.tag = 9203; [p1 addSubview:l11];
-        self.timeoutField = [[UITextField alloc] init];
-        self.timeoutField.keyboardType = UIKeyboardTypeNumberPad;
-        self.timeoutField.font = ryMono(13.0f);
-        self.timeoutField.textColor = RY_TEXT;
-        self.timeoutField.backgroundColor = RY_PANEL2;
-        self.timeoutField.layer.borderColor = RY_BORDER.CGColor;
-        self.timeoutField.layer.borderWidth = 0.5f;
-        self.timeoutField.layer.cornerRadius = 6.0f;
-        self.timeoutField.textAlignment = NSTextAlignmentCenter;
-        NSInteger savedTo = [[NSUserDefaults standardUserDefaults] integerForKey:@"ryc_timeout_ms"];
-        self.timeoutField.text = [NSString stringWithFormat:@"%d", savedTo > 0 ? (int)savedTo : 15000];
-        self.timeoutField.tag = 9204; [p1 addSubview:self.timeoutField];
-
-        UILabel *hint = ryLabel(@"改完点「保存」；端口改动需重启监听生效", 10.5f, RY_MUTED, NO);
-        hint.tag = 9205; [p1 addSubview:hint];
-        UIButton *save = ryButton(@"保存", self, @selector(onSave));
-        save.tag = 9210; [self addSubview:save];
-
-        // ---- 分组 2：证书与动态库（默认收起）----
-        [self sectionHeader:@"证书与动态库（dylib 重签）" tag:9302 expanded:_expCert];
-        UIView *pc = ryPanel(self); pc.tag = 9400;
-        UILabel *certStatus = ryLabel(@"", 11.5f, RY_TEXT, NO);
-        certStatus.numberOfLines = 3; certStatus.tag = 9401; [pc addSubview:certStatus];
-        UIButton *pickP12 = ryButton(@"① 选择证书 p12", self, @selector(onPickP12));
-        pickP12.tag = 9402; [pc addSubview:pickP12];
-        UIButton *pickProv = ryButton(@"② 选择描述文件 provision", self, @selector(onPickProv));
-        pickProv.tag = 9403; [pc addSubview:pickProv];
-        UIButton *setPass = ryButton(@"③ 设置 p12 密码", self, @selector(onSetPass));
-        setPass.tag = 9404; [pc addSubview:setPass];
-        UIButton *clearCert = ryButton(@"清除证书", self, @selector(onClearCert));
-        clearCert.tag = 9405; [pc addSubview:clearCert];
-        UILabel *certHint = ryLabel(@"证书用于 dylib 重签（Team ID 须与主 App 一致）。无证书时装载必须走「不重签」。", 10.5f, RY_MUTED, NO);
-        certHint.numberOfLines = 2; certHint.tag = 9406; [pc addSubview:certHint];
-
-        // ---- 分组 3：维护（默认收起）----
-        [self sectionHeader:@"维护" tag:9303 expanded:_expMaint];
-        UIButton *clear = ryButton(@"清空 Autorun 日志", self, @selector(onClearLog));
-        clear.tag = 9211; [self addSubview:clear];
-        UIButton *legacy = ryButton(@"经典界面（旧版控制台）", self, @selector(onLegacy));
-        legacy.tag = 9213; [self addSubview:legacy];
-
-        // ---- 分组 4：关于（默认收起）----
-        [self sectionHeader:@"关于" tag:9304 expanded:_expAbout];
-        UIButton *disc = ryButton(@"免责声明 / 使用条款", self, @selector(onDisclaimer));
-        disc.tag = 9212; [self addSubview:disc];
-        UILabel *about = ryLabel(@"RyConsole · 个人安全研究工具\n本应用含 AI 生成内容（Ryan / Hy3）\n仅供自有设备研究使用，详见免责声明", 11.0f, RY_MUTED, NO);
-        about.numberOfLines = 3; about.tag = 9214; [self addSubview:about];
-        NSString *sv = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
-        NSString *bv = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"?";
-        UILabel *ver = ryLabel([NSString stringWithFormat:@"v%@ (%@)", sv, bv], 11.0f, RY_MUTED, YES);
-        ver.tag = 9215; [self addSubview:ver];
-        [self refreshCertStatus];
+        [self menuRow:@"通用"     icon:@"gear"                    tag:9501];
+        [self menuRow:@"证书"     icon:@"key.fill"                tag:9502];
+        [self menuRow:@"维护"     icon:@"wrench.and.screwdriver"  tag:9503];
+        [self menuRow:@"关于"     icon:@"info.circle.fill"        tag:9504];
     }
     return self;
 }
@@ -967,90 +925,142 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
 - (void)layoutSubviews {
     [super layoutSubviews];
     CGFloat w = self.bounds.size.width;
-    CGFloat y = 36.0f;
-    // 分组头统一尺寸
-    for (NSInteger t = 9301; t <= 9304; t++) [[self viewWithTag:t] setFrame:CGRectMake(kPad, y, w - kPad * 2, 26.0f)];
-    y += 30.0f;
-
-    // ---- 常用 ----
-    UIView *p1 = [self viewWithTag:9200];
-    p1.hidden = !_expCommon;
-    if (_expCommon) {
-        p1.frame = CGRectMake(kPad, y, w - kPad * 2, 130.0f);
-        CGFloat pw = p1.bounds.size.width;
-        [[p1 viewWithTag:9201] setFrame:CGRectMake(12.0f, 14.0f, pw - 130.0f, 18.0f)];
-        [self.portField setFrame:CGRectMake(pw - 110.0f, 10.0f, 98.0f, 28.0f)];
-        [[p1 viewWithTag:9203] setFrame:CGRectMake(12.0f, 58.0f, pw - 130.0f, 18.0f)];
-        [self.timeoutField setFrame:CGRectMake(pw - 110.0f, 54.0f, 98.0f, 28.0f)];
-        [[p1 viewWithTag:9205] setFrame:CGRectMake(12.0f, 96.0f, pw - 24.0f, 16.0f)];
-        y += 130.0f + 8.0f;
-        UIButton *save = [self viewWithTag:9210]; save.hidden = NO;
-        [save setFrame:CGRectMake(kPad, y, 88.0f, 32.0f)]; y += 40.0f;
-    } else { [self viewWithTag:9210].hidden = YES; }
-
-    // ---- 证书与动态库 ----
-    [self viewWithTag:9302].frame = CGRectMake(kPad, y, w - kPad * 2, 26.0f); y += 30.0f;
-    UIView *pc = [self viewWithTag:9400];
-    pc.hidden = !_expCert;
-    if (_expCert) {
-        pc.frame = CGRectMake(kPad, y, w - kPad * 2, 226.0f);
-        CGFloat pw = pc.bounds.size.width;
-        [[pc viewWithTag:9401] setFrame:CGRectMake(12.0f, 10.0f, pw - 24.0f, 48.0f)];
-        [[pc viewWithTag:9402] setFrame:CGRectMake(12.0f, 62.0f, pw - 24.0f, 30.0f)];
-        [[pc viewWithTag:9403] setFrame:CGRectMake(12.0f, 96.0f, pw - 24.0f, 30.0f)];
-        [[pc viewWithTag:9404] setFrame:CGRectMake(12.0f, 130.0f, pw - 24.0f, 30.0f)];
-        [[pc viewWithTag:9405] setFrame:CGRectMake(12.0f, 164.0f, pw - 24.0f, 30.0f)];
-        [[pc viewWithTag:9406] setFrame:CGRectMake(12.0f, 198.0f, pw - 24.0f, 26.0f)];
-        y += 226.0f + 8.0f;
+    CGFloat y = 40.0f;
+    for (NSInteger t = 9501; t <= 9504; t++) {
+        UIButton *b = [self viewWithTag:t];
+        b.frame = CGRectMake(kPad, y, w - kPad * 2, 48.0f);
+        y += 58.0f;
     }
-
-    // ---- 维护 ----
-    [self viewWithTag:9303].frame = CGRectMake(kPad, y, w - kPad * 2, 26.0f); y += 30.0f;
-    NSArray *maintTags = @[ @9211, @9213 ];
-    for (NSNumber *tn in maintTags) {
-        NSInteger t = [tn integerValue];
-        UIButton *b = [self viewWithTag:t]; b.hidden = !_expMaint;
-        if (_expMaint) { [b setFrame:CGRectMake(kPad, y, MIN(w - kPad * 2, 240.0f), 32.0f)]; y += 40.0f; }
-    }
-
-    // ---- 关于 ----
-    [self viewWithTag:9304].frame = CGRectMake(kPad, y, w - kPad * 2, 26.0f); y += 30.0f;
-    UIButton *disc = [self viewWithTag:9212]; disc.hidden = !_expAbout;
-    if (_expAbout) { [disc setFrame:CGRectMake(kPad, y, MIN(w - kPad * 2, 200.0f), 32.0f)]; y += 40.0f; }
-    UILabel *about = [self viewWithTag:9214]; about.hidden = !_expAbout;
-    if (_expAbout) { [about setFrame:CGRectMake(kPad, y, w - kPad * 2, 54.0f)]; y += 62.0f; }
-    UILabel *ver = [self viewWithTag:9215]; ver.hidden = !_expAbout;
-    if (_expAbout) { [ver setFrame:CGRectMake(kPad, y, w - kPad * 2, 18.0f)]; }
 }
 
-// V2.5.0：分组折叠
-- (void)toggleSection:(UIButton *)sender {
-    switch (sender.tag) {
-        case 9301: _expCommon = !_expCommon; break;
-        case 9302: _expCert   = !_expCert;   break;
-        case 9303: _expMaint  = !_expMaint;  break;
-        case 9304: _expAbout  = !_expAbout;  break;
-    }
-    NSString *titles[] = {@"常用", @"证书与动态库（dylib 重签）", @"维护", @"关于"};
-    BOOL exps[] = {_expCommon, _expCert, _expMaint, _expAbout};
-    for (int i = 0; i < 4; i++)
-        [[self viewWithTag:9301 + i] setTitle:[NSString stringWithFormat:@"%@ %@", exps[i] ? @"▾" : @"▸", titles[i]]
-                                     forState:UIControlStateNormal];
-    [self setNeedsLayout];
+- (void)openPane:(UIButton *)sender {
+    RYSubPaneVC *vc = [RYSubPaneVC new];
+    vc.paneKey = @{@9501:@"common", @9502:@"cert", @9503:@"maint", @9504:@"about"}[@(sender.tag)];
+    vc.host = self;
+    vc.title = @{@9501:@"通用", @9502:@"证书", @9503:@"维护", @9504:@"关于"}[@(sender.tag)];
+    if ([vc.paneKey isEqualToString:@"common"]) [self buildCommonPane:vc];
+    else if ([vc.paneKey isEqualToString:@"cert"]) [self buildCertPane:vc];
+    else if ([vc.paneKey isEqualToString:@"maint"]) [self buildMaintPane:vc];
+    else [self buildAboutPane:vc];
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    nav.modalPresentationStyle = UIModalPresentationFormSheet;
+    nav.navigationBar.barStyle = UIBarStyleBlack;
+    [[self ry_topVC] presentViewController:nav animated:YES completion:nil];
 }
 
-// V2.5.0：证书状态刷新
+// ---------- 二级页：通用（端口/超时/保存）----------
+- (void)buildCommonPane:(RYSubPaneVC *)vc {
+    CGFloat w = vc.view.bounds.size.width;
+    UIView *p = ryPanel(vc.view);
+    p.frame = CGRectMake(20, 20, w - 40, 150);
+    UILabel *l1 = ryLabel(@"Autorun 端口", 12.0f, RY_TEXT, NO);
+    l1.frame = CGRectMake(14, 14, 180, 20); [p addSubview:l1];
+    self.portField = [[UITextField alloc] initWithFrame:CGRectMake(w - 150, 10, 100, 28)];
+    self.portField.keyboardType = UIKeyboardTypeNumberPad;
+    self.portField.font = ryMono(13.0f); self.portField.textColor = RY_TEXT;
+    self.portField.backgroundColor = RY_PANEL2;
+    self.portField.layer.borderColor = RY_BORDER.CGColor;
+    self.portField.layer.borderWidth = 0.5f; self.portField.layer.cornerRadius = 6;
+    self.portField.textAlignment = NSTextAlignmentCenter;
+    NSInteger sp = [[NSUserDefaults standardUserDefaults] integerForKey:@"ryc_port"];
+    self.portField.text = [NSString stringWithFormat:@"%d", sp > 0 ? (int)sp : 8899];
+    [p addSubview:self.portField];
+    UILabel *l2 = ryLabel(@"默认执行超时 (ms)", 12.0f, RY_TEXT, NO);
+    l2.frame = CGRectMake(14, 62, 180, 20); [p addSubview:l2];
+    self.timeoutField = [[UITextField alloc] initWithFrame:CGRectMake(w - 150, 58, 100, 28)];
+    self.timeoutField.keyboardType = UIKeyboardTypeNumberPad;
+    self.timeoutField.font = ryMono(13.0f); self.timeoutField.textColor = RY_TEXT;
+    self.timeoutField.backgroundColor = RY_PANEL2;
+    self.timeoutField.layer.borderColor = RY_BORDER.CGColor;
+    self.timeoutField.layer.borderWidth = 0.5f; self.timeoutField.layer.cornerRadius = 6;
+    self.timeoutField.textAlignment = NSTextAlignmentCenter;
+    NSInteger st = [[NSUserDefaults standardUserDefaults] integerForKey:@"ryc_timeout_ms"];
+    self.timeoutField.text = [NSString stringWithFormat:@"%d", st > 0 ? (int)st : 15000];
+    [p addSubview:self.timeoutField];
+    UILabel *hint = ryLabel(@"改完点「保存」；端口改动需重启监听生效", 10.5f, RY_MUTED, NO);
+    hint.frame = CGRectMake(14, 110, w - 68, 24); [p addSubview:hint];
+    UIButton *save = ryButton(@"保存", self, @selector(onSave));
+    save.frame = CGRectMake(20, 186, 100, 34); [vc.view addSubview:save];
+}
+
+// ---------- 二级页：证书（双态按钮）----------
+- (UIButton *)certButton:(NSString *)title icon:(NSString *)icon action:(SEL)action {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+    b.backgroundColor = RY_PANEL;
+    b.layer.cornerRadius = 12.0f;
+    b.layer.borderWidth = 0.5f;
+    b.layer.borderColor = RY_BORDER.CGColor;
+    b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    b.contentEdgeInsets = UIEdgeInsetsMake(0, 14, 0, 14);
+    UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:icon]];
+    iv.tintColor = RY_ACCENT; iv.frame = CGRectMake(16, 12, 22, 22); iv.tag = 9901;
+    [b addSubview:iv];
+    UILabel *t = ryLabel(title, 13.0f, RY_TEXT, NO);
+    t.tag = 9902; t.frame = CGRectMake(50, 8, 300, 32); t.numberOfLines = 2; [b addSubview:t];
+    [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
+    return b;
+}
+
+- (void)buildCertPane:(RYSubPaneVC *)vc {
+    CGFloat w = vc.view.bounds.size.width;
+    UILabel *intro = ryLabel(@"证书用于 dylib 重签。⚠ 必须用与主 App（全能签）相同的证书导出 p12 + provision，否则重签后 Team ID 不匹配、装载被拒。", 11.0f, RY_MUTED, NO);
+    intro.numberOfLines = 3; intro.frame = CGRectMake(20, 12, w - 40, 52); [vc.view addSubview:intro];
+
+    self.certP12Btn = [self certButton:@"" icon:@"doc.badge.plus" action:@selector(onPickP12)];
+    self.certP12Btn.frame = CGRectMake(20, 72, w - 40, 50); [vc.view addSubview:self.certP12Btn];
+    self.certProvBtn = [self certButton:@"" icon:@"doc.badge.plus" action:@selector(onPickProv)];
+    self.certProvBtn.frame = CGRectMake(20, 132, w - 40, 50); [vc.view addSubview:self.certProvBtn];
+
+    UIButton *pass = [self certButton:@"p12 密码" icon:@"lock.fill" action:@selector(onSetPass)];
+    pass.frame = CGRectMake(20, 192, w - 40, 50); [vc.view addSubview:pass];
+
+    self.certDetailLabel = ryLabel(@"", 11.0f, RY_MUTED, NO);
+    self.certDetailLabel.numberOfLines = 4;
+    self.certDetailLabel.frame = CGRectMake(20, 254, w - 40, 70);
+    [vc.view addSubview:self.certDetailLabel];
+
+    UIButton *clear = ryButton(@"清除证书", self, @selector(onClearCert));
+    clear.frame = CGRectMake(20, 334, 120, 32); [vc.view addSubview:clear];
+    [self refreshCertStatus];
+}
+
+// 证书按钮双态：未导入=虚线感（加号图标 + "点击导入"）；已导入=实色（勾图标 + 文件名/信息）
+- (void)setCertButton:(UIButton *)b configured:(BOOL)configured name:(NSString *)name {
+    UIImageView *iv = [b viewWithTag:9901];
+    UILabel *t = [b viewWithTag:9902];
+    if (configured) {
+        b.backgroundColor = [RY_ACCENT colorWithAlphaComponent:0.16f];
+        b.layer.borderColor = RY_ACCENT.CGColor;
+        iv.image = [UIImage systemImageNamed:@"checkmark.circle.fill"];
+        iv.tintColor = RY_ACCENT;
+        t.text = [NSString stringWithFormat:@"%@\n%@", name ?: @"已配置（点按更换）", @"已导入 · 点按更换"];
+        t.textColor = RY_TEXT;
+    } else {
+        b.backgroundColor = RY_PANEL;
+        b.layer.borderColor = RY_BORDER.CGColor;
+        iv.image = [UIImage systemImageNamed:@"doc.badge.plus"];
+        iv.tintColor = RY_MUTED;
+        t.text = [NSString stringWithFormat:@"%@\n点击导入", name ?: @"未配置"];
+        t.textColor = RY_MUTED;
+    }
+}
+
 - (void)refreshCertStatus {
-    UILabel *st = [self viewWithTag:9401];
-    if (!st) return;
     NSUserDefaults *u = [NSUserDefaults standardUserDefaults];
     NSString *p12 = [u stringForKey:@"ryc_dylib_cert_p12"];
     NSString *prov = [u stringForKey:@"ryc_dylib_cert_prov"];
-    BOOL has = RYDylibHasCertificate();
-    st.text = has
-        ? [NSString stringWithFormat:@"✅ 已配齐证书\np12: %@\nprovision: %@", p12 ?: @"?", prov ?: @"?"]
-        : [NSString stringWithFormat:@"⚠ 未配齐证书（p12=%@ / provision=%@）\n未配齐时 dylib 装载必须走「不重签」。",
-           p12.length ? @"有" : @"无", prov.length ? @"有" : @"无"];
+    NSString *p12Tmp = [u stringForKey:@"ryc_dylib_cert_p12_tmp"];
+    NSString *provTmp = [u stringForKey:@"ryc_dylib_cert_prov_tmp"];
+    BOOL hasP12 = p12.length > 0 || p12Tmp.length > 0;
+    BOOL hasProv = prov.length > 0 || provTmp.length > 0;
+    [self setCertButton:self.certP12Btn configured:hasP12 name:p12 ?: p12Tmp];
+    [self setCertButton:self.certProvBtn configured:hasProv name:prov ?: provTmp];
+    if (self.certDetailLabel) {
+        BOOL has = RYDylibHasCertificate();
+        self.certDetailLabel.text = has
+            ? [NSString stringWithFormat:@"✅ 已配齐 · 可用于 dylib 重签\np12: %@\nprovision: %@", p12 ?: @"?", prov ?: @"?"]
+            : @"⚠ 未配齐：dylib 装载必须走「不重签」。\n需同时导入 p12 与 provision。";
+    }
 }
 
 - (void)onPickP12 { _certPickKind = 0; [self openCertPicker]; }
@@ -1060,8 +1070,7 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
         initForOpeningContentTypes:@[[UTType typeWithIdentifier:@"public.data"]] asCopy:YES];
     picker.delegate = self;
     picker.modalPresentationStyle = UIModalPresentationFormSheet;
-    UIViewController *top = [self ry_topVC];
-    if (top) [top presentViewController:picker animated:YES completion:nil];
+    [[self ry_topVC] presentViewController:picker animated:YES completion:nil];
 }
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     if (urls.count == 0) return;
@@ -1075,13 +1084,8 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     NSUserDefaults *u = [NSUserDefaults standardUserDefaults];
     NSString *key = _certPickKind == 0 ? @"ryc_dylib_cert_p12_tmp" : @"ryc_dylib_cert_prov_tmp";
     [u setObject:tmp forKey:key]; [u synchronize];
-    NSString *msg = _certPickKind == 0
-        ? @"已选 p12，接着选 provision，再设置密码。"
-        : @"已选 provision。若 p12 有密码请点「设置 p12 密码」，否则现在即可用。";
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"证书配置" message:msg preferredStyle:UIAlertControllerStyleAlert];
-    [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
-    [[self ry_topVC] presentViewController:a animated:YES completion:nil];
     [self refreshCertStatus];
+    [self commitCertIfReady];
 }
 - (void)onSetPass {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"p12 密码"
@@ -1100,7 +1104,7 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     NSUserDefaults *u = [NSUserDefaults standardUserDefaults];
     NSString *p12 = [u stringForKey:@"ryc_dylib_cert_p12_tmp"];
     NSString *prov = [u stringForKey:@"ryc_dylib_cert_prov_tmp"];
-    if (!p12.length || !prov.length) return;   // 两个都选了才提交
+    if (!p12.length || !prov.length) return;
     NSString *pass = [u stringForKey:@"ryc_dylib_cert_password"] ?: @"";
     NSDictionary *r = RYDylibConfigureCert(p12, pass, prov);
     [self refreshCertStatus];
@@ -1118,8 +1122,30 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     [self refreshCertStatus];
 }
 
+// ---------- 二级页：维护 ----------
+- (void)buildMaintPane:(RYSubPaneVC *)vc {
+    CGFloat w = vc.view.bounds.size.width;
+    UIButton *clear = ryButton(@"清空 Autorun 日志", self, @selector(onClearLog));
+    clear.frame = CGRectMake(20, 24, MIN(w - 40, 260), 38); [vc.view addSubview:clear];
+    UIButton *legacy = ryButton(@"经典界面（旧版控制台）", self, @selector(onLegacy));
+    legacy.frame = CGRectMake(20, 72, MIN(w - 40, 260), 38); [vc.view addSubview:legacy];
+}
+
+// ---------- 二级页：关于 ----------
+- (void)buildAboutPane:(RYSubPaneVC *)vc {
+    CGFloat w = vc.view.bounds.size.width;
+    UIButton *disc = ryButton(@"免责声明 / 使用条款", self, @selector(onDisclaimer));
+    disc.frame = CGRectMake(20, 24, MIN(w - 40, 240), 38); [vc.view addSubview:disc];
+    UILabel *about = ryLabel(@"RyConsole · 个人安全研究工具\n本应用含 AI 生成内容（Ryan / Hy3）\n仅供自有设备研究使用", 11.0f, RY_MUTED, NO);
+    about.numberOfLines = 3; about.frame = CGRectMake(20, 80, w - 40, 60); [vc.view addSubview:about];
+    NSString *sv = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
+    NSString *bv = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"?";
+    UILabel *ver = ryLabel([NSString stringWithFormat:@"v%@ (%@)", sv, bv], 11.0f, RY_MUTED, YES);
+    ver.frame = CGRectMake(20, 148, w - 40, 20); [vc.view addSubview:ver];
+}
+
 - (void)onSave {
-    [self commitCertIfReady];   // 保存时顺带提交已选证书
+    [self commitCertIfReady];
     NSInteger p = [self.portField.text integerValue];
     NSInteger t = [self.timeoutField.text integerValue];
     if (p > 0 && p < 65536) [[NSUserDefaults standardUserDefaults] setInteger:p forKey:@"ryc_port"];
@@ -1128,26 +1154,18 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     [self.portField resignFirstResponder];
     [self.timeoutField resignFirstResponder];
 }
-
-- (void)onClearLog {
-    RYAutorunClear();
-}
-
+- (void)onClearLog { RYAutorunClear(); }
 - (void)onDisclaimer {
-    UIViewController *vc = [[UIViewController alloc] init];
+    UIViewController *vc = [UIViewController new];
     vc.view.backgroundColor = RY_BG;
     UITextView *tv = ryTextView(NO);
     tv.frame = vc.view.bounds;
     tv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     tv.text = @"RyConsole 免责声明与使用条款（摘要）\n\n"
               @"1. 定位：个人安全研究工具，仅限在【你本人拥有或已获授权】的设备上使用。\n\n"
-              @"2. 禁止：对他人设备使用；绕过他人激活锁 / 锁屏密码；窃取、监听、破坏他人数据；"
-              @"武器化 0day。发现漏洞请负责任披露给厂商。\n\n"
-              @"3. 风险：对内核/驱动发起非预期调用可能导致【崩溃、重启、数据丢失】；"
-              @"部分接口并非只读；AI 生成的探针代码未经人工逐行审阅。"
-              @"强烈建议只用专用测试设备，并先做好备份。\n\n"
-              @"4. 数据与隐私：本地日志可能含设备信息；启用联网 AI 时会发送探针代码、"
-              @"返回码与错误信息到你配置的服务；不会主动上传照片、通讯录、消息、凭据。\n\n"
+              @"2. 禁止：对他人设备使用；绕过他人激活锁 / 锁屏密码；窃取、监听、破坏他人数据；武器化 0day。发现漏洞请负责任披露给厂商。\n\n"
+              @"3. 风险：对内核/驱动发起非预期调用可能导致【崩溃、重启、数据丢失】；部分接口并非只读；AI 生成的探针代码未经人工逐行审阅。强烈建议只用专用测试设备，并先做好备份。\n\n"
+              @"4. 数据与隐私：本地日志可能含设备信息；启用联网 AI 时会发送探针代码、返回码与错误信息到你配置的服务；不会主动上传照片、通讯录、消息、凭据。\n\n"
               @"5. AI 参与：本应用含 AI 生成内容（Ryan / Hy3 模型），如实标注。\n\n"
               @"6. 无担保：按「现状」提供，作者不承担设备损坏、数据丢失或法律后果。\n\n"
               @"7. 商标：iOS / iPadOS / Apple 为 Apple Inc. 商标；本项目与其无关联。\n\n"
@@ -1156,10 +1174,8 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     vc.title = @"免责声明";
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
     nav.navigationBar.barStyle = UIBarStyleBlack;
-    UIViewController *top = [self ry_topVC];
-    if (top) [top presentViewController:nav animated:YES completion:nil];
+    [[self ry_topVC] presentViewController:nav animated:YES completion:nil];
 }
-
 - (UIViewController *)ry_topVC {
     UIWindow *key = nil;
     for (UIScene *s in UIApplication.sharedApplication.connectedScenes) {
@@ -1172,19 +1188,12 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     while (vc.presentedViewController) vc = vc.presentedViewController;
     return vc;
 }
-
 - (void)onLegacy {
     UIViewController *legacy = RYMakeLegacyConsoleVC();
     if (legacy == nil) return;
-    UIViewController *top = [self ry_topVC];
-    if (top) [top presentViewController:legacy animated:YES completion:nil];
+    [[self ry_topVC] presentViewController:legacy animated:YES completion:nil];
 }
-
-- (BOOL)textFieldShouldReturn:(UITextField *)textField {
-    [textField resignFirstResponder];
-    return YES;
-}
-
+- (BOOL)textFieldShouldReturn:(UITextField *)textField { [textField resignFirstResponder]; return YES; }
 @end
 
 #pragma mark - 外壳
