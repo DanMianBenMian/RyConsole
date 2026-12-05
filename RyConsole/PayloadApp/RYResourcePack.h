@@ -35,7 +35,7 @@
 - (NSArray<NSString *> *)scriptSourcesForPack:(NSString *)key;
 - (void)ensureBuiltinPacks;                  // 首次启动生成三个内置包
 // 官方源（GitHub ResourcePack 目录）
-- (void)fetchOfficialPacks:(void (^)(NSArray<NSDictionary *> *packs, NSString *error))done;
+- (void)fetchOfficialPacks:(void (^)(NSArray<NSDictionary *> *packs, NSString *error, NSString *versionError))done;
 // 从官方源安装/更新某个包：下载 .rct 数据 → 导入
 - (NSDictionary *)installOfficialPack:(NSString *)rctName data:(NSData *)data;
 // JS 命令接口（供 RYConsole 原语注册）
