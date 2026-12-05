@@ -66,7 +66,7 @@ extern char **environ;
     NSString *root = [self rootDir];
     // 安全兜底包
     NSString *safe = [root stringByAppendingPathComponent:@"ryc_safety"];
-    if (![fm fileExistsAtPath:safe]) {
+    if (![fm fileExistsAtPath:safe] && ![self.states[@"ryc_safety"][@"deleted"] boolValue]) {
         [fm createDirectoryAtPath:[safe stringByAppendingPathComponent:@"bridge"] withIntermediateDirectories:YES attributes:nil error:nil];
         [fm createDirectoryAtPath:[safe stringByAppendingPathComponent:@"script"] withIntermediateDirectories:YES attributes:nil error:nil];
         [self writeSystemJSON:@{@"name":@"安全兜底", @"description":@"参数守卫与类型检查，防止错误参数导致崩溃。建议始终启用。",
@@ -75,7 +75,7 @@ extern char **environ;
     }
     // RyConsole 标准包
     NSString *std = [root stringByAppendingPathComponent:@"ryc_standard"];
-    if (![fm fileExistsAtPath:std]) {
+    if (![fm fileExistsAtPath:std] && ![self.states[@"ryc_standard"][@"deleted"] boolValue]) {
         [fm createDirectoryAtPath:[std stringByAppendingPathComponent:@"bridge"] withIntermediateDirectories:YES attributes:nil error:nil];
         [fm createDirectoryAtPath:[std stringByAppendingPathComponent:@"script"] withIntermediateDirectories:YES attributes:nil error:nil];
         [self writeSystemJSON:@{@"name":@"RyConsole标准包", @"description":@"随包内置的 JS 桥：帮助/身份/IOKit/网络/ObjC/syscall/UI/XPC 等标准能力。",
@@ -85,15 +85,7 @@ extern char **environ;
         for (NSString *b in bridges) [self copyBundledScript:b toDir:[std stringByAppendingPathComponent:@"bridge"]];
         [self copyBundledScript:@"engine.js" toDir:[std stringByAppendingPathComponent:@"script"]];
     }
-    // RyConsole 标准原语包（V2.6.1）：元原语帮助/分组桥
-    NSString *meta = [root stringByAppendingPathComponent:@"ryc_meta"];
-    if (![fm fileExistsAtPath:meta]) {
-        [fm createDirectoryAtPath:[meta stringByAppendingPathComponent:@"bridge"] withIntermediateDirectories:YES attributes:nil error:nil];
-        [fm createDirectoryAtPath:[meta stringByAppendingPathComponent:@"script"] withIntermediateDirectories:YES attributes:nil error:nil];
-        [self writeSystemJSON:@{@"name":@"RyConsole标准原语", @"description":@"元原语的帮助与分组查询（metaHelp / metaList / metaFind）。元原语本体已 compiled in main。",
-                                @"version":@"1.0", @"builtin":@YES} toDir:meta];
-        [self copyBundledScript:@"bridge_meta.js" toDir:[meta stringByAppendingPathComponent:@"bridge"]];
-    }
+
 }
 
 - (void)writeSystemJSON:(NSDictionary *)j toDir:(NSString *)dir {
@@ -168,14 +160,21 @@ extern char **environ;
     return YES;
 }
 - (BOOL)deletePack:(NSString *)key {
-    // 系统包也允许删除（用户要求），但 ensureBuiltinPacks 会在下次启动重建——用 tombstone 标记
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *dir = [[self rootDir] stringByAppendingPathComponent:key];
+    NSError *e = nil;
+    BOOL removed = YES;
+    if ([fm fileExistsAtPath:dir]) removed = [fm removeItemAtPath:dir error:&e];
+    // 标记 deleted：ensureBuiltinPacks 据此不再重建（彻底删除，不是禁用）
     NSMutableDictionary *st = [self stateFor:key];
     st[@"deleted"] = @YES;
     st[@"enabled"] = @NO;
+    [self.states removeObjectForKey:key];   // 状态也清掉，下次 allPacks 不会重建
+    [self.states setObject:@{@"deleted":@YES, @"enabled":@NO} forKey:key];
     [self saveStates];
-    NSError *e = nil;
-    return [[NSFileManager defaultManager] removeItemAtPath:[[self rootDir] stringByAppendingPathComponent:key] error:&e] || e == nil;
+    return removed || e == nil;
 }
+
 - (BOOL)setBridge:(NSString *)bridgeName enabled:(BOOL)enabled inPack:(NSString *)key {
     NSMutableDictionary *st = [self stateFor:key];
     st[@"bridges"][bridgeName] = @(enabled);
