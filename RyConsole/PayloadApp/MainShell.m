@@ -879,28 +879,55 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
 
 @implementation RYSettingsPane
 
-// ---------- 主设置页：4 个图标选项卡 ----------
-- (UIButton *)menuRow:(NSString *)title icon:(NSString *)icon tag:(NSInteger)tag {
+// ---------- 主设置页：4 个图标选项卡（iOS 设置风格圆角方形图标）----------
+- (UIButton *)menuRow:(NSString *)title icon:(NSString *)icon tag:(NSInteger)tag tint:(UIColor *)tint {
     UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
     b.tag = tag;
     b.backgroundColor = RY_PANEL;
     b.layer.cornerRadius = 12.0f;
     b.layer.borderWidth = 0.5f;
     b.layer.borderColor = RY_BORDER.CGColor;
-    b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    b.contentEdgeInsets = UIEdgeInsetsMake(0, 14, 0, 14);
-    UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:icon]];
-    iv.tintColor = RY_ACCENT;
-    iv.frame = CGRectMake(16, 13, 22, 22);
-    [b addSubview:iv];
+    b.clipsToBounds = YES;
+
+    // 圆角方形图标底（系统设置 App 风格）：29×29、圆角 7、不变形
+    CGFloat box = 29.0f, boxX = 12.0f, boxY = (48.0f - box) / 2.0f;
+    UIView *box = [[UIView alloc] initWithFrame:CGRectMake(boxX, boxY, box, box)];
+    box.backgroundColor = [tint colorWithAlphaComponent:0.20f];
+    box.layer.cornerRadius = 7.0f;
+    box.userInteractionEnabled = NO;
+    // SF Symbol 用固定 pointSize 配置，contentMode=center，绝不拉伸成椭圆
+    UIImageSymbolConfiguration *sc = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium];
+    UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:icon configuration:sc]];
+    iv.tintColor = tint;
+    iv.contentMode = UIViewContentModeCenter;
+    iv.frame = box.bounds;
+    [box addSubview:iv];
+    [b addSubview:box];
+
+    // 标题：左侧避开图标，右侧留出箭头位（右侧 inset 34）
     UILabel *t = ryLabel(title, 13.5f, RY_TEXT, NO);
-    t.frame = CGRectMake(50, 12, 220, 24);
+    t.frame = CGRectMake(boxX + box + 12, 12, 240, 24);
+    t.userInteractionEnabled = NO;
+    t.translatesAutoresizingMaskIntoConstraints = NO;
     [b addSubview:t];
+
+    // 右箭头：固定贴右边距 14，绝不越界
     UIImageView *chev = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"]];
     chev.tintColor = RY_MUTED;
-    chev.frame = CGRectMake(0, 15, 14, 14);
-    chev.autoresizingMask = UIViewAutoresizingFlexibleLeftMargin;
+    CGFloat cw = 12.0f;
+    chev.frame = CGRectMake(0, 0, cw, cw);
+    chev.center = CGPointMake(b.bounds.size.width > 0 ? b.bounds.size.width - 14 - cw/2 : 300, 24);
+    // 用约束贴右，保证任何按钮宽度都不越界
+    chev.translatesAutoresizingMaskIntoConstraints = NO;
     [b addSubview:chev];
+    [NSLayoutConstraint activateConstraints:@[
+        [chev.trailingAnchor constraintEqualToAnchor:b.trailingAnchor constant:-14],
+        [chev.centerYAnchor constraintEqualToAnchor:b.centerYAnchor],
+        [chev.widthAnchor constraintEqualToConstant:cw],
+        [chev.heightAnchor constraintEqualToConstant:cw],
+        [t.leadingAnchor constraintEqualToAnchor:b.leadingAnchor constant:boxX + box + 12],
+        [t.trailingAnchor constraintEqualToAnchor:chev.leadingAnchor constant:-8],
+        [t.centerYAnchor constraintEqualToAnchor:b.centerYAnchor]]];
     [b addTarget:self action:@selector(openPane:) forControlEvents:UIControlEventTouchUpInside];
     [self addSubview:b];
     return b;
@@ -914,10 +941,10 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
         h.font = ryUI(15.0f, UIFontWeightMedium);
         h.frame = CGRectMake(kPad, 10.0f, 120.0f, 20.0f);
         [self addSubview:h];
-        [self menuRow:@"通用"     icon:@"gear"                    tag:9501];
-        [self menuRow:@"证书"     icon:@"key.fill"                tag:9502];
-        [self menuRow:@"维护"     icon:@"wrench.and.screwdriver"  tag:9503];
-        [self menuRow:@"关于"     icon:@"info.circle.fill"        tag:9504];
+        [self menuRow:@"通用" icon:@"gear"                   tag:9501 tint:[UIColor systemGrayColor]];
+        [self menuRow:@"证书" icon:@"key.fill"               tag:9502 tint:[UIColor systemOrangeColor]];
+        [self menuRow:@"维护" icon:@"wrench.and.screwdriver" tag:9503 tint:[UIColor systemGreenColor]];
+        [self menuRow:@"关于" icon:@"info.circle.fill"       tag:9504 tint:[UIColor systemTealColor]];
     }
     return self;
 }
@@ -992,35 +1019,49 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     b.layer.borderColor = RY_BORDER.CGColor;
     b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
     b.contentEdgeInsets = UIEdgeInsetsMake(0, 14, 0, 14);
-    UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:icon]];
-    iv.tintColor = RY_ACCENT; iv.frame = CGRectMake(16, 12, 22, 22); iv.tag = 9901;
+    UIImageSymbolConfiguration *sc = [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightMedium];
+    UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:icon configuration:sc]];
+    iv.tintColor = RY_ACCENT; iv.frame = CGRectMake(16, 14, 22, 22);
+    iv.contentMode = UIViewContentModeCenter; iv.tag = 9901;   // center 保证不变扁
     [b addSubview:iv];
     UILabel *t = ryLabel(title, 13.0f, RY_TEXT, NO);
-    t.tag = 9902; t.frame = CGRectMake(50, 8, 300, 32); t.numberOfLines = 2; [b addSubview:t];
+    t.tag = 9902; t.frame = CGRectMake(50, 7, 320, 36); t.numberOfLines = 2;
+    t.autoresizingMask = UIViewAutoresizingFlexibleWidth;   // 跟随按钮宽，不越界
+    [b addSubview:t];
     [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
     return b;
 }
 
 - (void)buildCertPane:(RYSubPaneVC *)vc {
+    // 用 ScrollView 承载：formSheet 尺寸不确定（iPhone 竖屏可能很矮），内容可滚动不截断
+    UIScrollView *sv = [[UIScrollView alloc] initWithFrame:vc.view.bounds];
+    sv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    sv.alwaysBounceVertical = YES;
+    [vc.view addSubview:sv];
+    UIView *host = sv;   // 所有控件加到 scrollView
+
     CGFloat w = vc.view.bounds.size.width;
+    CGFloat contentH = 400.0f;
+    sv.contentSize = CGSizeMake(w, contentH);
+
     UILabel *intro = ryLabel(@"证书用于 dylib 重签。⚠ 必须用与主 App（全能签）相同的证书导出 p12 + provision，否则重签后 Team ID 不匹配、装载被拒。", 11.0f, RY_MUTED, NO);
-    intro.numberOfLines = 3; intro.frame = CGRectMake(20, 12, w - 40, 52); [vc.view addSubview:intro];
+    intro.numberOfLines = 3; intro.frame = CGRectMake(20, 12, w - 40, 52); [host addSubview:intro];
 
     self.certP12Btn = [self certButton:@"" icon:@"doc.badge.plus" action:@selector(onPickP12)];
-    self.certP12Btn.frame = CGRectMake(20, 72, w - 40, 50); [vc.view addSubview:self.certP12Btn];
+    self.certP12Btn.frame = CGRectMake(20, 72, w - 40, 50); [host addSubview:self.certP12Btn];
     self.certProvBtn = [self certButton:@"" icon:@"doc.badge.plus" action:@selector(onPickProv)];
-    self.certProvBtn.frame = CGRectMake(20, 132, w - 40, 50); [vc.view addSubview:self.certProvBtn];
+    self.certProvBtn.frame = CGRectMake(20, 132, w - 40, 50); [host addSubview:self.certProvBtn];
 
     UIButton *pass = [self certButton:@"p12 密码" icon:@"lock.fill" action:@selector(onSetPass)];
-    pass.frame = CGRectMake(20, 192, w - 40, 50); [vc.view addSubview:pass];
+    pass.frame = CGRectMake(20, 192, w - 40, 50); [host addSubview:pass];
 
     self.certDetailLabel = ryLabel(@"", 11.0f, RY_MUTED, NO);
     self.certDetailLabel.numberOfLines = 4;
     self.certDetailLabel.frame = CGRectMake(20, 254, w - 40, 70);
-    [vc.view addSubview:self.certDetailLabel];
+    [host addSubview:self.certDetailLabel];
 
     UIButton *clear = ryButton(@"清除证书", self, @selector(onClearCert));
-    clear.frame = CGRectMake(20, 334, 120, 32); [vc.view addSubview:clear];
+    clear.frame = CGRectMake(20, 334, 120, 32); [host addSubview:clear];
     [self refreshCertStatus];
 }
 
@@ -1031,14 +1072,14 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     if (configured) {
         b.backgroundColor = [RY_ACCENT colorWithAlphaComponent:0.16f];
         b.layer.borderColor = RY_ACCENT.CGColor;
-        iv.image = [UIImage systemImageNamed:@"checkmark.circle.fill"];
+        iv.image = [UIImage systemImageNamed:@"checkmark.circle.fill" configuration:[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightMedium]];
         iv.tintColor = RY_ACCENT;
         t.text = [NSString stringWithFormat:@"%@\n%@", name ?: @"已配置（点按更换）", @"已导入 · 点按更换"];
         t.textColor = RY_TEXT;
     } else {
         b.backgroundColor = RY_PANEL;
         b.layer.borderColor = RY_BORDER.CGColor;
-        iv.image = [UIImage systemImageNamed:@"doc.badge.plus"];
+        iv.image = [UIImage systemImageNamed:@"doc.badge.plus" configuration:[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightMedium]];
         iv.tintColor = RY_MUTED;
         t.text = [NSString stringWithFormat:@"%@\n点击导入", name ?: @"未配置"];
         t.textColor = RY_MUTED;
