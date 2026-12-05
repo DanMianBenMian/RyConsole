@@ -51,7 +51,7 @@ static NSDictionary *ryr_dladdr(NSNumber *addr) {
 static NSDictionary *ryr_objcClasses(id filter) {
     int n = objc_getClassList(NULL, 0);
     if (n <= 0) return ryrOK(@{@"count":@0, @"classes":@[]});
-    Class *buf = calloc((NSUInteger)n, sizeof(Class));
+    Class *buf = (Class *)calloc((NSUInteger)n, sizeof(Class));
     objc_getClassList(buf, n);
     NSMutableArray *a = [NSMutableArray array];
     NSString *flt = [filter isKindOfClass:[NSString class]] ? (NSString *)filter : nil;
@@ -118,11 +118,15 @@ static NSDictionary *ryr_objcNewClass(NSString *name, NSString *supercls) {
 // ===== I. JIT =====
 static NSDictionary *ryr_jitProtect(NSNumber *enableWrite) {
     if (!pthread_jit_write_protect_supported_np()) return ryrErr(@"JIT write protect not supported");
-    pthread_jit_write_protect_np([enableWrite boolValue] ? 0 : 1);
+    // iOS SDK 未公开声明：用 dlsym 动态调用 libsystem_pthread
+    void (*fn)(int) = (void (*)(int))dlsym(RTLD_DEFAULT, "pthread_jit_write_protect_np");
+    if (!fn) return ryrErr(@"pthread_jit_write_protect_np symbol not found");
+    fn([enableWrite boolValue] ? 0 : 1);
     return ryrOK(@{@"writeEnabled":@([enableWrite boolValue])});
 }
 static NSDictionary *ryr_jitSupported(void) {
-    return ryrOK(@{@"supported":@(pthread_jit_write_protect_supported_np())});
+    bool (*fn)(void) = (bool (*)(void))dlsym(RTLD_DEFAULT, "pthread_jit_write_protect_supported_np");
+    return ryrOK(@{@"supported":@(fn ? fn() : false)});
 }
 static NSDictionary *ryr_mmapJIT(NSNumber *size) {
     NSUInteger n = MIN([size unsignedIntegerValue], 1<<24);
@@ -213,7 +217,7 @@ static NSDictionary *ryr_hostInfo(void) {
     if (kr != KERN_SUCCESS) return ryrErr([NSString stringWithFormat:@"host_info kr=0x%x", kr]);
     return ryrOK(@{@"maxCPUs":@(info.max_cpus), @"availCPUs":@(info.avail_cpus),
                    @"cpuType":@(info.cpu_type), @"cpuSubtype":@(info.cpu_subtype),
-                   @"memSize":@(info.memory_size), @"physMem":@(info.physical_memory)});
+                   @"memSize":@(info.memory_size), @"physMem":@(info.max_mem)});
 }
 static NSDictionary *ryr_vmStat(void) {
     task_basic_info_data_t info; mach_msg_type_number_t count = TASK_BASIC_INFO_COUNT;
@@ -227,7 +231,7 @@ static NSDictionary *ryr_watchFile(NSString *path, NSNumber *intervalMs) {
     // 快照文件 metadata，供外层轮询 diff（不引入 runloop 常驻）
     NSDictionary *st = [NSFileManager.defaultManager attributesOfItemAtPath:path error:nil];
     if (!st) return ryrErr(@"file not found");
-    return ryrOK(@{@"path":path, @"size":[st fileSize], @"mtime":[st fileModificationDate],
+    return ryrOK(@{@"path":path, @"size":@([st fileSize]), @"mtime":[st fileModificationDate],
                    @"intervalMs":intervalMs ?: @500});
 }
 static NSDictionary *ryr_captureState(void) {
