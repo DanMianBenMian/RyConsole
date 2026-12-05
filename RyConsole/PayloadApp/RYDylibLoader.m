@@ -90,7 +90,7 @@ static RYDylibEntry *ryBundledEntry(void) {
     RYDylibEntry *e = [RYDylibEntry new];
     e.name = @"RyConsole标准-1.0";
     e.version = @"1.0";
-    e.detail = @"内置基准库（随 IPA 打包 · 不可禁用/删除/修改）";
+    e.detail = @"内置基准库 内置";
     e.path = @"<bundled>";
     e.bundled = YES;
     e.handle = NULL;
