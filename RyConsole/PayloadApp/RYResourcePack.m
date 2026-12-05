@@ -82,8 +82,16 @@ extern char **environ;
         NSArray *bridges = @[@"bridge_help.js",@"bridge_info.js",@"bridge_iokit.js",@"bridge_net.js",
                              @"bridge_objc.js",@"bridge_syscall.js",@"bridge_ui.js",@"bridge_xpc.js"];
         for (NSString *b in bridges) [self copyBundledScript:b toDir:[std stringByAppendingPathComponent:@"bridge"]];
-        // engine.js 放 script/（它不是 bridge_ 前缀）
         [self copyBundledScript:@"engine.js" toDir:[std stringByAppendingPathComponent:@"script"]];
+    }
+    // RyConsole 标准原语包（V2.6.1）：元原语帮助/分组桥
+    NSString *meta = [root stringByAppendingPathComponent:@"ryc_meta"];
+    if (![fm fileExistsAtPath:meta]) {
+        [fm createDirectoryAtPath:[meta stringByAppendingPathComponent:@"bridge"] withIntermediateDirectories:YES attributes:nil error:nil];
+        [fm createDirectoryAtPath:[meta stringByAppendingPathComponent:@"script"] withIntermediateDirectories:YES attributes:nil error:nil];
+        [self writeSystemJSON:@{@"name":@"RyConsole标准原语", @"description":@"元原语的帮助与分组查询（metaHelp / metaList / metaFind）。元原语本体已 compiled in main。",
+                                @"version":@"1.0", @"builtin":@YES} toDir:meta];
+        [self copyBundledScript:@"bridge_meta.js" toDir:[meta stringByAppendingPathComponent:@"bridge"]];
     }
 }
 
@@ -232,5 +240,49 @@ extern char **environ;
         if (src.length) [out addObject:src];
     }
     return out;
+}
+
+#pragma mark - 官方源（GitHub ResourcePack）
+static NSString * const RYOfficialRepo = @"https://api.github.com/repos/DanMianBenMian/RyConsole/contents/ResourcePack";
+
+- (void)fetchOfficialPacks:(void (^)(NSArray<NSDictionary *> *packs, NSString *error))done {
+    NSURLSession *s = [NSURLSession sharedSession];
+    NSURLRequest *req = [NSURLRequest requestWithURL:[NSURL URLWithString:RYOfficialRepo]
+                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
+    [[s dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
+        if (err || !data) { dispatch_async(dispatch_get_main_queue(), ^{ done(@[], err.localizedDescription ?: @"网络失败"); }); return; }
+        NSArray *j = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+        if (![j isKindOfClass:[NSArray class]]) { dispatch_async(dispatch_get_main_queue(), ^{ done(@[], @"官方源返回格式错误"); }); return; }
+        NSMutableArray *packs = [NSMutableArray array];
+        for (NSDictionary *item in j) {
+            NSString *nm = item[@"name"] ?: @"";
+            if (![nm hasSuffix:@".rct"]) continue;
+            [packs addObject:@{@"name":nm, @"download":item[@"download_url"] ?: @"", @"size":item[@"size"] ?: @0}];
+        }
+        dispatch_async(dispatch_get_main_queue(), ^{ done(packs, nil); });
+    }] resume];
+}
+
+- (NSDictionary *)installOfficialPack:(NSString *)rctName data:(NSData *)data {
+    NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:rctName];
+    if (![data writeToFile:tmp atomically:YES]) return @{@"ok":@NO, @"error":@"写入临时文件失败"};
+    NSData *head = [data subdataWithRange:NSMakeRange(0, MIN((NSUInteger)4, data.length))];
+    if (head.length < 4 || memcmp(head.bytes, "PK\x03\x04", 4) != 0)
+        return @{@"ok":@NO, @"error":@"官方包不是有效 .rct"};
+    NSString *base = [rctName stringByDeletingPathExtension];
+    NSString *dest = [[self rootDir] stringByAppendingPathComponent:base];
+    if ([[NSFileManager defaultManager] fileExistsAtPath:dest])
+        [[NSFileManager defaultManager] removeItemAtPath:dest error:nil];
+    [[NSFileManager defaultManager] createDirectoryAtPath:dest withIntermediateDirectories:YES attributes:nil error:nil];
+    const char *argv[] = {"/usr/bin/unzip", "-q", [tmp UTF8String], "-d", [dest UTF8String], NULL};
+    pid_t pid = 0;
+    int e = posix_spawn(&pid, "/usr/bin/unzip", NULL, NULL, (char *const *)argv, environ);
+    if (e != 0) return @{@"ok":@NO, @"error":[NSString stringWithFormat:@"unzip spawn err=%d", e]};
+    int status = 0; waitpid(pid, &status, 0);
+    if (WEXITSTATUS(status) > 1) return @{@"ok":@NO, @"error":[NSString stringWithFormat:@"unzip exit=%d", WEXITSTATUS(status)]};
+    NSData *jd = [NSData dataWithContentsOfFile:[dest stringByAppendingPathComponent:@"system.json"]];
+    NSDictionary *meta = jd ? [NSJSONSerialization JSONObjectWithData:jd options:0 error:nil] : nil;
+    if (!meta[@"name"]) return @{@"ok":@NO, @"error":@"system.json 缺少 name"};
+    return @{@"ok":@YES, @"key":base, @"name":meta[@"name"], @"version":meta[@"version"] ?: @"?"};
 }
 @end
