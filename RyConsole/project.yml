@@ -85,7 +85,7 @@ targets:
         CODE_SIGN_IDENTITY: ""
         CODE_SIGNING_ALLOWED: "NO"
         PRODUCT_BUNDLE_IDENTIFIER: com.research.ryconsole
-        OTHER_LDFLAGS: "-framework UIKit -framework Foundation -framework JavaScriptCore -framework IOSurface -framework Security -framework IOKit -framework AVFoundation"
+        OTHER_LDFLAGS: "-framework UIKit -framework Foundation -framework JavaScriptCore -framework IOSurface -framework Security -framework IOKit -framework AVFoundation -lz"
         # 主 target 现在含 Swift（LiveActivity.swift）→ 不设 SWIFT_VERSION 会直接构建报错
         SWIFT_VERSION: "5.0"
 
