@@ -1,5 +1,18 @@
 {
-  "ryc_safety": "1.0",
-  "ryc_standard": "1.0",
-  "ryc_meta": "1.0"
+  "name": "versions.json",
+  "path": "ResourcePack/versions.json",
+  "sha": "19837c35ef4e5b8ea4b9c13726d3e3ceb4ef660b",
+  "size": 71,
+  "url": "https://api.github.com/repos/DanMianBenMian/RyConsole/contents/ResourcePack/versions.json?ref=main",
+  "html_url": "https://github.com/DanMianBenMian/RyConsole/blob/main/ResourcePack/versions.json",
+  "git_url": "https://api.github.com/repos/DanMianBenMian/RyConsole/git/blobs/19837c35ef4e5b8ea4b9c13726d3e3ceb4ef660b",
+  "download_url": "https://raw.githubusercontent.com/DanMianBenMian/RyConsole/main/ResourcePack/versions.json",
+  "type": "file",
+  "content": "ewogICJyeWNfc2FmZXR5IjogIjEuMCIsCiAgInJ5Y19zdGFuZGFyZCI6ICIx\nLjAiLAogICJyeWNfbWV0YSI6ICIxLjAiCn0=\n",
+  "encoding": "base64",
+  "_links": {
+    "self": "https://api.github.com/repos/DanMianBenMian/RyConsole/contents/ResourcePack/versions.json?ref=main",
+    "git": "https://api.github.com/repos/DanMianBenMian/RyConsole/git/blobs/19837c35ef4e5b8ea4b9c13726d3e3ceb4ef660b",
+    "html": "https://github.com/DanMianBenMian/RyConsole/blob/main/ResourcePack/versions.json"
+  }
 }
