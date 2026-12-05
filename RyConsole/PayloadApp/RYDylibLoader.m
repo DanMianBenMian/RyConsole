@@ -157,17 +157,57 @@ static NSDictionary *RYDylibReSign(NSString *srcPath, NSString *dstPath,
              @"code":@"SIGN_ENGINE_PENDING"};
 }
 
+// iOS 没有 SecStaticCode 那套 Code Signing API（macOS-only）。改为直接解析 Mach-O 的
+// LC_CODE_SIGNATURE → CSSuperBlob → CodeDirectory → teamOffset，零依赖、iOS 可用。
+// 解析失败返回 nil（跳过预检，交给 dlopen 自己做 library validation）。
 static NSString *ryTeamIDOfPath(NSString *path) {
-    SecStaticCodeRef code = NULL;
-    NSURL *url = [NSURL fileURLWithPath:path];
-    if (SecStaticCodeCreateWithPath((__bridge CFURLRef)url, kSecCSDefaultFlags, &code) != errSecSuccess) return nil;
-    NSDictionary *info = nil;
-    CFDictionaryRef cfInfo = NULL;
-    if (SecCodeCopySigningInformation(code, kSecCSDefaultFlags, &cfInfo) == errSecSuccess && cfInfo)
-        info = (__bridge_transfer NSDictionary *)cfInfo;
-    if (code) CFRelease(code);
-    NSString *team = info[@"teamid"];
-    return team.length ? team : nil;
+    NSData *data = [NSData dataWithContentsOfFile:path];
+    if (!data || data.length < 32) return nil;
+    const unsigned char *p = data.bytes;
+    NSUInteger n = data.length;
+    // Mach-O 64-bit LE magic = 0xfeedfacf（字节 cf fa ed fe）
+    uint32_t magic = CFSwapInt32LittleToHost(*(const uint32_t *)p);
+    if (magic != 0xfeedfacf) return nil;   // fat/32bit/非 Mach-O：跳过预检
+    uint32_t ncmds = CFSwapInt32LittleToHost(*(const uint32_t *)(p + 16));
+    uint32_t sizeofcmds = CFSwapInt32LittleToHost(*(const uint32_t *)(p + 20));
+    if (sizeofcmds > n - 32) return nil;
+    NSUInteger off = 32;
+    uint32_t sigOff = 0, sigSize = 0;
+    for (uint32_t i = 0; i < ncmds && off + 8 <= n; i++) {
+        uint32_t cmd = CFSwapInt32LittleToHost(*(const uint32_t *)(p + off));
+        uint32_t cmdsize = CFSwapInt32LittleToHost(*(const uint32_t *)(p + off + 4));
+        if (cmdsize < 8 || off + cmdsize > n) break;
+        if (cmd == 0x1d /* LC_CODE_SIGNATURE */ && off + 16 <= n) {
+            sigOff = CFSwapInt32LittleToHost(*(const uint32_t *)(p + off + 8));
+            sigSize = CFSwapInt32LittleToHost(*(const uint32_t *)(p + off + 12));
+            break;
+        }
+        off += cmdsize;
+    }
+    if (!sigOff || !sigSize || (NSUInteger)sigOff + sigSize > n) return nil;
+    const unsigned char *sb = p + sigOff;
+    // CSSuperBlob: magic 0xfade0cc0, count, offset[]（big-endian）
+    uint32_t sbMagic = CFSwapInt32BigToHost(*(const uint32_t *)sb);
+    if (sbMagic != 0xfade0cc0) return nil;
+    uint32_t count = CFSwapInt32BigToHost(*(const uint32_t *)(sb + 4));
+    if (count < 1 || count > 32) return nil;
+    uint32_t cdOff = CFSwapInt32BigToHost(*(const uint32_t *)(sb + 8));
+    if ((NSUInteger)cdOff + 80 > sigSize) return nil;
+    const unsigned char *cd = sb + cdOff;
+    uint32_t cdMagic = CFSwapInt32BigToHost(*(const uint32_t *)cd);
+    if (cdMagic != 0xfade0c02) return nil;   // CodeDirectory
+    // CodeDirectory v2+: teamOffset 在偏移 76（4+4+4+4+4+4+4+4+4+4+4+4+4+4+4+4+4+4+4+4=80 前）
+    // 实际布局：magic(4) version(4) flags(4) hashOff(4) identOff(4) nSpecial(4) nCode(4)
+    //           codeLimit(8) hashSize(4) hashType(4) platform(4) pageSize(4) spare2(4)
+    //           scatterOff(4) teamOff(4) => 偏移 76
+    uint32_t teamOff = CFSwapInt32BigToHost(*(const uint32_t *)(cd + 76));
+    if (!teamOff || (NSUInteger)cdOff + teamOff >= sigSize) return nil;
+    const char *teamCStr = (const char *)(cd + teamOff);
+    NSUInteger maxLen = sigSize - cdOff - teamOff;
+    NSUInteger len = 0;
+    while (len < maxLen && len < 32 && teamCStr[len] != '\0') len++;
+    if (!len) return nil;
+    return [[NSString alloc] initWithBytes:teamCStr length:len encoding:NSUTF8StringEncoding];
 }
 static NSString *ryAppTeamID(void) { return ryTeamIDOfPath([[NSBundle mainBundle] executablePath]); }
 
