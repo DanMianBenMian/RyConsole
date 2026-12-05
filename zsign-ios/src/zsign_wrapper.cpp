@@ -11,6 +11,9 @@
 //    int  RYZSignAdhoc(const char *srcPath, const char *dstPath,
 //                      char *errBuf, int errBufSize);
 //
+// mach-o.h 依赖 uint32_t 但自身未 include <stdint.h>（zsign 原工程靠编译顺序兜底），
+// wrapper 单独编译时必须先补上，否则 uint32_t 未定义。
+#include <stdint.h>
 #include "macho.h"
 #include "openssl.h"
 #include "common.h"
