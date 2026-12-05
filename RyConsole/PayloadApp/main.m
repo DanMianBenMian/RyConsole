@@ -4671,6 +4671,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
     ]];
     [self refreshRM];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onRunScriptNote:) name:@"RYRunScriptSource" object:nil];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshRM) name:@"RYPacksChangedNotification" object:nil];
 }
 - (void)onRunScriptNote:(NSNotification *)note { RunCode(self, note.object); }
 - (void)refreshRM {
