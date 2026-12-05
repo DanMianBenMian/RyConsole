@@ -3784,10 +3784,14 @@ ctx[@"runCommand"]=^NSString*(NSString *cmd){
             ctx[@"dylibReload"] = ^(NSString *name){ return RYDylibReload(name); };
             ctx[@"dylibList"]   = ^{ return RYDylibList(); };
             ctx[@"dylibRemove"] = ^(NSString *name){ return RYDylibRemove(name); };
-            ctx[@"dylibCert"]   = ^(NSString *p12, NSString *pass, NSString *prov){
-                // JSC 把无参/undefined/null 都转成非 nil 的空 NSString，故用 length==0 判无参查询
-                if (p12.length == 0 || prov.length == 0)
-                    return @{@"ok":@YES, @"configured":@(RYDylibHasCertificate())};
+            // 用 JSValue* 收参数：无参/undefined/null 时 isUndefined/isNull，避免 JSC 转成非空占位串
+            // （同 V2.4.19 envReset 的坑：直接 NSString* 收无参会得到非零 NSNumber/空串）
+            ctx[@"dylibCert"]   = ^NSDictionary *(JSValue *p12v, JSValue *passv, JSValue *provv){
+                BOOL noArg = !p12v || [p12v isUndefined] || [p12v isNull]
+                          || !provv || [provv isUndefined] || [provv isNull];
+                if (noArg) return @{@"ok":@YES, @"configured":@(RYDylibHasCertificate())};
+                NSString *p12 = [p12v toString], *prov = [provv toString];
+                NSString *pass = (passv && ![passv isUndefined] && ![passv isNull]) ? [passv toString] : @"";
                 return RYDylibConfigureCert(p12, pass, prov);
             };
             // 已加载 dylib 的原语注册到本 context（必须在 gate 包装前，dylib 原语同样被点名）
