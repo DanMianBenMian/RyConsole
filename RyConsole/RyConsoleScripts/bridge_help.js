@@ -8,7 +8,7 @@
 //   primHelp("iokitMap")      → 单个桥完整说明（含参数范围/返回/常见错误）
 //   primErrors()              → 错误约定总说明（返回值形态 / 错误串格式 / kr 怎么读）
 //   primMissing()             → 还没做成自解释错误的桥（诚实清单）
-var HELP_VERSION = "bridge_help v1.2 (build 2026-12-05 · 补 memAlloc/machMsg/OOL/iokitCallEx/syscall 文档)";
+var HELP_VERSION = "bridge_help v1.3 (build 2026-12-05 · 补 memAlloc/machMsg/OOL/iokitCallEx/syscall 文档)";
 var BRIDGE_VERSION = "v1.2 (build 2026-12-05)";
 if (typeof RYC_BRIDGES === "undefined") { var RYC_BRIDGES = {}; }
 RYC_BRIDGES["bridge_help"] = BRIDGE_VERSION;
@@ -317,18 +317,19 @@ var PRIM_DOC = [
     hint: "**崩溃后先看 /ping 的 lastPrim** —— 它会点名最后执行的原语（Bug6 之后新增的仪表）" },
   { cat: "桥", name: "require", sig: "require(\"名字\")", err: "ok",
     args: [{ n: "名字", t: "string", r: "脚本/桥名（可省 .js）" }], ret: "加载结果文本；找不到回 \"[require] not found: x\"" },
-  { cat: "桥", name: "dylibInstall / dylibReload / dylibList / dylibRemove", sig: "dylibInstall(path, opts?) / dylibReload(name) / dylibList() / dylibRemove(name)", err: "code",
-    args: [{ n: "path", t: "string", r: "dylib 文件路径（Files/app 文档目录）" },
-           { n: "opts", t: "object", r: "可选：{noResign?:BOOL(跳过重签), cert?:p12路径, password?:密码, prov?:provision路径}" },
-           { n: "name", t: "string", r: "dylibList() 返回的 name（内置 RyConsole标准-1.0 不可重载/删除）" }],
-    ret: "dylibInstall → {ok,name,version,path,bundled?,warning?}；dylibReload → {ok,name}；dylibList → [{name,version,description,path,bundled,loaded,canRemove}]",
-    errs: "无证书且未 noResign → code=NO_CERT_NO_RESIGN；zsign 重签失败 → ZSIGN_FAILED (rc+原因)；证书文件缺失 → CERT_FILE_MISSING；Team ID 不匹配 → TEAM_MISMATCH；dlopen 失败 → DLOPEN_FAILED（附 dlerror）",
-    hint: "★V2.5.0 运行时原语包：有证书默认重签、可传 noResign=1 跳过；无证书必须 noResign=1（且库已签好 Team ID 匹配）。dylib 协议：导出 RYDylibManifest() 返回 {name,version,description} + RYDylibRegister(ctx) 用 JSC 注册原语。GUI：资源 Tab → dylib 段 → 右上角 + 装载 / 长按重载移除；设置页配证书（渐进式披露）。内置 RyConsole标准-1.0 是锚点，不可禁用/删除/修改" },
-  { cat: "桥", name: "dylibCert", sig: "dylibCert() → {ok,configured} / dylibCert(p12, password, prov) → {ok,…}", err: "code",
-    args: [{ n: "p12", t: "string", r: "p12 文件路径（配置时必填）" }, { n: "password", t: "string", r: "p12 密码（可空串）" },
-           { n: "prov", t: "string", r: "provision 文件路径（配置时必填）" }],
-    ret: "无参查询是否已配齐；带参配置并写入 Documents/Certs（设置页 GUI 走同一套）",
-    hint: "★V2.5.1：证书配好后 dylibInstall 用内嵌 zsign(OpenSSL3)在设备端重签再装载；noResign 跳过重签（要求库已签好且 Team ID 匹配）" },
+  { cat: "资源包", name: "packList / packInfo", sig: "packList() / packInfo(key)", err: "ok",
+    args: [{ n: "key", t: "string", r: "包标识名（ryc_safety / ryc_standard）" }],
+    ret: "packList → [{key,name,version,enabled,bridges,scripts,bridgeStates}]；packInfo → 单个上述对象",
+    hint: "V2.6.1：所有包（含内置）统一，不再区分内置/用户；可禁用/删除" },
+  { cat: "资源包", name: "packSet / packBridge", sig: "packSet(key, enabled) / packBridge(key, bridge, enabled)", err: "ok",
+    args: [{ n: "key", t: "string", r: "包标识名" }, { n: "bridge", t: "string", r: "bridge/ 下的 .js 文件名" },
+           { n: "enabled", t: "bool", r: "true=启用 false=禁用" }],
+    ret: "{ok,key,enabled} / {ok,key,bridge,enabled}",
+    hint: "禁用包后其所有桥不加载；桥可单独开关；变更立即通知 GUI 刷新" },
+  { cat: "资源包", name: "packRemove / packImport", sig: "packRemove(key) / packImport(path)", err: "ok",
+    args: [{ n: "key", t: "string", r: "要删除的包标识名" }, { n: "path", t: "string", r: "本地 .rct 文件路径（zip 格式）" }],
+    ret: "{ok,key} / {ok,key,name,version,desc}",
+    hint: "packRemove 彻底删除（内置包也不复活）；packImport 先解到临时目录+校验 system.json 再替换，失败不损坏已有包。安装后自动启用" },
   { cat: "桥", name: "primHelp / primErrors / primMissing", sig: "primHelp(过滤词?) / primErrors() / primMissing()", err: "ok",
     args: [{ n: "过滤词", t: "string", r: "可选；子串匹配（不区分大小写），如 \"iokit\" / \"surface\"" }],
     ret: "本文档（字符串）", hint: "这就是你现在看的这份东西 —— 桥自带的说明书" }
