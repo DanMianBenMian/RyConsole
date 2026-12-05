@@ -4703,6 +4703,10 @@ static NSString *RYAutorunRunCapture(NSString *code) {
             picker.modalPresentationStyle = UIModalPresentationFormSheet;
             [self presentViewController:picker animated:YES completion:nil];
         }]];
+        [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];
+    }
+}
 // V2.6.0：资源包导入回调
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     if (urls.count == 0) return;
