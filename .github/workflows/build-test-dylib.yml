@@ -1,0 +1,33 @@
+name: Build RyConsole Test Dylib
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'TestDylib/**'
+      - '.github/workflows/build-test-dylib.yml'
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+      - name: Show SDK
+        run: xcrun --sdk iphoneos --show-sdk-version
+      - name: Build test dylib
+        working-directory: TestDylib
+        run: |
+          chmod +x build-test-dylib.sh
+          ./build-test-dylib.sh
+      - name: Verify protocol symbols
+        working-directory: TestDylib
+        run: |
+          echo "=== exported protocol symbols ==="
+          nm -gU RyConsoleTestDylib.dylib | grep -E 'RYDylib(Manifest|Register)' || { echo "MISSING PROTOCOL SYMBOLS"; exit 1; }
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: RyConsoleTestDylib
+          path: TestDylib/RyConsoleTestDylib.dylib
+          if-no-files-found: error
