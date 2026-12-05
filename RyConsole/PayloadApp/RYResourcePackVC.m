@@ -371,15 +371,26 @@ void RYPresentAddPackPicker(UIViewController *viewer, void (^onImport)(void)) {
     NSDictionary *item = self.remote[sender.tag];
     NSString *urlStr = item[@"download"] ?: @"";
     if (!urlStr.length) return;
-    [[NSURLSession sharedSession] dataTaskWithRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:urlStr]] completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
-        if (e || !data) { dispatch_async(dispatch_get_main_queue(), ^{ [self alert:@"下载失败" msg:e.localizedDescription ?: @""]; }); return; }
-        NSDictionary *res = [[RYResourcePackManager shared] installOfficialPack:item[@"name"] data:data];
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [self alert:[res[@"ok"] boolValue] ? @"安装成功" : @"安装失败"
-                    msg:[res[@"ok"] boolValue] ? [NSString stringWithFormat:@"%@ v%@", res[@"name"], res[@"version"]] : (res[@"error"] ?: @"")];
-            [self.tv reloadData];
-        });
-    }] resume];
+    NSURL *u = [NSURL URLWithString:urlStr];
+    NSURLRequest *req = [NSURLRequest requestWithURL:u];
+    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:req
+        completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
+            if (e || !data) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [self alert:@"下载失败" msg:(e.localizedDescription ?: @"")];
+                });
+                return;
+            }
+            NSDictionary *res = [[RYResourcePackManager shared] installOfficialPack:item[@"name"] data:data];
+            BOOL ok = [res[@"ok"] boolValue];
+            NSString *title = ok ? @"安装成功" : @"安装失败";
+            NSString *msg = ok ? [NSString stringWithFormat:@"%@ v%@", res[@"name"], res[@"version"]] : (res[@"error"] ?: @"");
+            dispatch_async(dispatch_get_main_queue(), ^{
+                [self alert:title msg:msg];
+                [self.tv reloadData];
+            });
+        }];
+    [task resume];
 }
 - (void)alert:(NSString *)title msg:(NSString *)msg {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:msg preferredStyle:UIAlertControllerStyleAlert];
