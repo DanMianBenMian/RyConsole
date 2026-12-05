@@ -305,4 +305,45 @@ static NSString * const RYOfficialRepo = @"https://api.github.com/repos/DanMianB
     return @{@"ok":@YES, @"key":base, @"name":meta[@"name"], @"version":meta[@"version"] ?: @"?",
              @"desc":meta[@"description"] ?: @""};
 }
+@
+
+#pragma mark - JS 命令接口
+static NSDictionary *ryPackDict(RYResourcePackInfo *p) {
+    return @{@"key":p.key ?: @"", @"name":p.name ?: @"", @"version":p.version ?: @"?",
+             @"enabled":@(p.enabled), @"bridges":p.bridges ?: @[], @"scripts":p.scripts ?: @[],
+             @"bridgeStates":p.bridgeStates ?: @{}};
+}
+- (NSArray *)cmdPackList {
+    NSMutableArray *a = [NSMutableArray array];
+    for (RYResourcePackInfo *p in [self allPacks]) [a addObject:ryPackDict(p)];
+    return a;
+}
+- (NSDictionary *)cmdPackInfo:(NSString *)key {
+    RYResourcePackInfo *p = [self packForKey:key];
+    return p ? ryPackDict(p) : @{@"ok":@NO, @"error":@"包不存在"};
+}
+- (NSDictionary *)cmdPackSet:(NSString *)key enabled:(BOOL)enabled {
+    if (![self packForKey:key]) return @{@"ok":@NO, @"error":@"包不存在"};
+    [self setPack:key enabled:enabled];
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"RYPacksChangedNotification" object:nil];
+    return @{@"ok":@YES, @"key":key, @"enabled":@(enabled)};
+}
+- (NSDictionary *)cmdPackRemove:(NSString *)key {
+    if (![self packForKey:key]) return @{@"ok":@NO, @"error":@"包不存在"};
+    BOOL ok = [self deletePack:key];
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"RYPacksChangedNotification" object:nil];
+    return ok ? @{@"ok":@YES, @"key":key} : @{@"ok":@NO, @"error":@"删除失败"};
+}
+- (NSDictionary *)cmdPackBridge:(NSString *)key bridge:(NSString *)bridge enabled:(BOOL)enabled {
+    RYResourcePackInfo *p = [self packForKey:key];
+    if (!p) return @{@"ok":@NO, @"error":@"包不存在"};
+    if (![p.bridges containsObject:bridge]) return @{@"ok":@NO, @"error":@"桥不存在"};
+    [self setBridge:bridge enabled:enabled inPack:key];
+    [[NSNotificationCenter defaultCenter] postNotificationName:@"RYPacksChangedNotification" object:nil];
+    return @{@"ok":@YES, @"key":key, @"bridge":bridge, @"enabled":@(enabled)};
+}
+- (NSDictionary *)cmdPackImport:(NSString *)path {
+    if (!path.length) return @{@"ok":@NO, @"error":@"路径为空"};
+    return [self importRCT:[NSURL fileURLWithPath:path]];
+}
 @end
