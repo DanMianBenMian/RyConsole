@@ -40,6 +40,8 @@
 #import "MainShell.h"
 #import "RyShellBridge.h"
 #import "RYDylibLoader.h"
+#import "RYMetaPrimitives.h"      // V2.6.0：系统级元原语
+#import "RYMetaRuntime.h"         // V2.6.0：运行时元原语
 @import UniformTypeIdentifiers;   // V2.5.0：dylib 文件选择器
 // iOS SDK 不提供 IOSurface 的 umbrella 头(IOSurface.h 是 macOS 布局)，
 // 这里自前向声明用到的 C API；符号仍由 IOSurface.framework 链接时提供(project.yml 已 -framework IOSurface)。
@@ -3432,6 +3434,9 @@ NSString *RYRemoteLastCode(void) { return g_rmtLastCode ?: @""; }   // build61�
 BOOL RYRemoteIsActive(void) { return ![g_rmtState isEqualToString:@"idle"]; }  // build61：互斥查询
 
 static void installPrimitives(JSContext *ctx) {
+    // V2.6.0：元原语（compiled in，全能力域）—— 注册进 ctx 后自动进 __ry_gate 放行系统
+    RYInstallMetaPrimitives(ctx);
+    RYInstallMetaRuntime(ctx);
 ctx[@"runCommand"]=^NSString*(NSString *cmd){
                 FILE *fp=popen([cmd UTF8String],"r");
                 if(!fp) return @"[runCommand: popen failed]";
