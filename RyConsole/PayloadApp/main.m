@@ -4783,7 +4783,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         c.selectedBackgroundView = sel;
     }
     if (_seg.selectedSegmentIndex == 0) { NSString *n = _scripts[ip.row]; c.textLabel.text = n; c.detailTextLabel.text = @"脚本（点击运行）"; c.accessoryType = UITableViewCellAccessoryNone; c.accessoryView = nil; }
-    else { NSString *n = _bridges[ip.row]; c.textLabel.text = n; BOOL en = bridgeIsEnabled(n);
+    else if (_seg.selectedSegmentIndex == 1) { NSString *n = _bridges[ip.row]; c.textLabel.text = n; BOOL en = bridgeIsEnabled(n);
         BOOL isOverride = [[NSFileManager defaultManager] fileExistsAtPath:[docsDir() stringByAppendingPathComponent:n]] && [bundledScripts() containsObject:n];
         NSString *detail = en ? @"已开启" : @"已关闭";
         if (isOverride) detail = [detail stringByAppendingString:@" · 覆盖版(还原=删覆盖回落原版)"];
