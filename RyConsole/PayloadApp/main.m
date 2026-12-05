@@ -4740,17 +4740,49 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         [self presentViewController:a animated:YES completion:nil];
     }
 }
-// V2.5.0：文件选择器回调 —— 装载选中 dylib，带进度提示
+// V2.5.5：文件选择器回调 —— 同名检查（GUI 专属，CLI 不干预）
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     if (urls.count == 0) return;
     NSURL *url = urls[0];
     BOOL sec = [url startAccessingSecurityScopedResource];
-    NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:[url.lastPathComponent copy]];
+    NSString *fname = [url.lastPathComponent copy];
+    NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:fname];
     NSError *err = nil;
     [[NSFileManager defaultManager] copyItemAtURL:url toURL:[NSURL fileURLWithPath:tmp] error:&err];
     if (sec) [url stopAccessingSecurityScopedResource];
     if (err) { [self alert:[NSString stringWithFormat:@"读取文件失败: %@", err.localizedDescription]]; return; }
 
+    // 同名冲突：GUI 询问「更名保留 / 覆盖 / 取消」（CLI dylibInstall 不做此检查）
+    NSString *docsDylib = [docsDir() stringByAppendingPathComponent:@"Dylibs"];
+    NSString *destPath = [docsDylib stringByAppendingPathComponent:fname];
+    if ([[NSFileManager defaultManager] fileExistsAtPath:destPath]) {
+        UIAlertController *dup = [UIAlertController alertControllerWithTitle:@"同名 dylib 已存在"
+            message:[NSString stringWithFormat:@"「%@」已装载过。请选择：\n· 更名保留：两份共存\n· 覆盖：替换原文件\n· 取消：放弃本次导入", fname]
+            preferredStyle:UIAlertControllerStyleAlert];
+        [dup addAction:[UIAlertAction actionWithTitle:@"更名保留" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+            NSString *base = [fname stringByDeletingPathExtension], *ext = [fname pathExtension];
+            NSString *renamed = [NSString stringWithFormat:@"%@-copy.%@", base, ext];
+            NSInteger n = 1;
+            while ([[NSFileManager defaultManager] fileExistsAtPath:[docsDylib stringByAppendingPathComponent:renamed]]) {
+                renamed = [NSString stringWithFormat:@"%@-copy%ld.%@", base, (long)++n, ext];
+            }
+            [self loadDylibFromTmp:tmp displayName:renamed];
+        }]];
+        [dup addAction:[UIAlertAction actionWithTitle:@"覆盖" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *_) {
+            [self loadDylibFromTmp:tmp displayName:fname];
+        }]];
+        [dup addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+            dup.popoverPresentationController.sourceView = self.view;
+            dup.popoverPresentationController.sourceRect = CGRectMake(self.view.bounds.size.width/2, 60, 1, 1);
+        }
+        [self presentViewController:dup animated:YES completion:nil];
+        return;
+    }
+    [self loadDylibFromTmp:tmp displayName:fname];
+}
+
+- (void)loadDylibFromTmp:(NSString *)tmp displayName:(NSString *)fname {
     BOOL hasCert = RYDylibHasCertificate();
     UIAlertController *wait = [UIAlertController alertControllerWithTitle:@"装载 dylib"
         message:hasCert ? @"正在重签并装载…\n0%" : @"正在直接装载…\n0%" preferredStyle:UIAlertControllerStyleAlert];
@@ -4776,7 +4808,16 @@ static NSString *RYAutorunRunCapture(NSString *code) {
             [wait dismissViewControllerAnimated:YES completion:^{
                 NSString *msg;
                 if ([r[@"ok"] boolValue]) {
-                    msg = [NSString stringWithFormat:@"✅ 装载成功\n%@ v%@", r[@"name"] ?: @"?", r[@"version"] ?: @"?"];
+                    // 持久化到 Documents/Dylibs（覆盖或新名），供下次同名检查 / 重载用
+                    NSString *dir = [docsDir() stringByAppendingPathComponent:@"Dylibs"];
+                    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
+                    NSString *dst = [dir stringByAppendingPathComponent:fname];
+                    NSError *ce = nil;
+                    if ([[NSFileManager defaultManager] fileExistsAtPath:dst])
+                        [[NSFileManager defaultManager] removeItemAtPath:dst error:nil];
+                    [[NSFileManager defaultManager] copyItemAtPath:tmp toPath:dst error:&ce];
+                    msg = [NSString stringWithFormat:@"✅ 装载成功\n%@ v%@\n已保存到 Dylibs/%@%@", r[@"name"] ?: @"?", r[@"version"] ?: @"?", fname,
+                           ce ? [NSString stringWithFormat:@"\n⚠ 保存失败: %@", ce.localizedDescription] : @""];
                     if (r[@"warning"]) msg = [msg stringByAppendingFormat:@"\n⚠ %@", r[@"warning"]];
                 } else {
                     msg = [NSString stringWithFormat:@"❌ 装载失败\n%@\n\n错误码: %@", r[@"error"] ?: @"未知错误", r[@"code"] ?: @"-"];
