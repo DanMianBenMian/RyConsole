@@ -39,9 +39,9 @@
 #import "RYPermLog.h"
 #import "MainShell.h"
 #import "RyShellBridge.h"
-#import "RYDylibLoader.h"
 #import "RYMetaPrimitives.h"      // V2.6.0：系统级元原语
 #import "RYMetaRuntime.h"         // V2.6.0：运行时元原语
+#import "RYResourcePack.h"        // V2.6.0：资源包系统
 @import UniformTypeIdentifiers;   // V2.5.0：dylib 文件选择器
 // iOS SDK 不提供 IOSurface 的 umbrella 头(IOSurface.h 是 macOS 布局)，
 // 这里自前向声明用到的 C API；符号仍由 IOSurface.framework 链接时提供(project.yml 已 -framework IOSurface)。
@@ -1287,13 +1287,11 @@ static void setBridgesEnabled(BOOL on) {
 #pragma mark - 桥库加载（动态层）
 static void loadBridgeFiles(JSContext *ctx) {
     if(!bridgesEnabled()) return;   // 桥库总开关关闭时不加载
-    for (NSDictionary *d in allScripts()) {
-        NSString *n=d[@"name"];
-        if ([n hasPrefix:@"bridge_"] && [n hasSuffix:@".js"]) {
-            if (!bridgeIsEnabled(n)) continue;   // 单桥独立开关
-            NSString *src=loadScriptByName(n);
-            if(src && ![src hasPrefix:@"[loadBundledScript]"]) [ctx evaluateScript:src];
-        }
+    // V2.6.0：桥全部从资源包加载（内置包 + 用户 .rct），每个包/每个桥可独立禁用
+    RYResourcePackManager *rpm = [RYResourcePackManager shared];
+    [rpm ensureBuiltinPacks];
+    for (NSString *src in [rpm enabledBridgeSources]) {
+        [ctx evaluateScript:src];
     }
 }
 
@@ -3778,30 +3776,6 @@ ctx[@"runCommand"]=^NSString*(NSString *cmd){
             // ★ 打通 Tier 1：直接对 port name（含已 iokitClose 的 conn）发 IOConnectCallMethod，跳过 ryConnProblem 拦截
             ctx[@"iokitCallPort"]  = ^(NSNumber *conn, NSNumber *sel, NSArray *inp){ return iokitCallPortNative([conn longValue], [sel unsignedIntValue], inp); };
 
-            // ---- V2.5.0 运行时 dylib 原语包：Agent 命令 ----
-            // dylibInstall(path, opts?)  opts={noResign?:BOOL, cert?:path, password?:str, prov?:path}
-            //   有证书默认重签；noResign=1 跳过（仅载已签好 Team ID 匹配的库）；
-            //   无证书且未 noResign → 报错 NO_CERT_NO_RESIGN（不静默放行）。
-            ctx[@"dylibInstall"] = ^(NSString *path, NSDictionary *opts){
-                BOOL noResign = [opts[@"noResign"] boolValue];
-                return RYDylibInstall(path, noResign, opts[@"cert"], opts[@"password"], opts[@"prov"], nil);
-            };
-            ctx[@"dylibReload"] = ^(NSString *name){ return RYDylibReload(name); };
-            ctx[@"dylibList"]   = ^{ return RYDylibList(); };
-            ctx[@"dylibRemove"] = ^(NSString *name){ return RYDylibRemove(name); };
-            // 用 JSValue* 收参数：无参/undefined/null 时 isUndefined/isNull，避免 JSC 转成非空占位串
-            // （同 V2.4.19 envReset 的坑：直接 NSString* 收无参会得到非零 NSNumber/空串）
-            ctx[@"dylibCert"]   = ^NSDictionary *(JSValue *p12v, JSValue *passv, JSValue *provv){
-                BOOL noArg = !p12v || [p12v isUndefined] || [p12v isNull]
-                          || !provv || [provv isUndefined] || [provv isNull];
-                if (noArg) return @{@"ok":@YES, @"configured":@(RYDylibHasCertificate())};
-                NSString *p12 = [p12v toString], *prov = [provv toString];
-                NSString *pass = (passv && ![passv isUndefined] && ![passv isNull]) ? [passv toString] : @"";
-                return RYDylibConfigureCert(p12, pass, prov);
-            };
-            // 已加载 dylib 的原语注册到本 context（必须在 gate 包装前，dylib 原语同样被点名）
-            RYDylibRegisterIntoContext(ctx);
-
             // 给所有原生原语套一层"点名"包装。
             //   · 跳过 __ry_* 自身、跳过 print（print 调用太频繁，会把真正的凶手冲掉）
             //   · 只包函数，其它类型（对象/常量）原样不动
@@ -4617,7 +4591,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
 @property (nonatomic, strong) UIButton *addBtn;
 @property (nonatomic, strong) NSArray *scripts;
 @property (nonatomic, strong) NSArray *bridges;
-@property (nonatomic, strong) NSArray *dylibs;     // V2.5.0 dylib 列表
+@property (nonatomic, strong) NSArray *packs;      // V2.6.0 资源包列表
 @property (nonatomic, assign) BOOL lpAdded;
 @property (nonatomic, assign) BOOL embedded;      // YES = 外壳内嵌面板
 @end
@@ -4635,7 +4609,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
     }
     CGFloat pad = emb ? 16.0f : 12.0f;
 
-    _seg = [[UISegmentedControl alloc] initWithItems:@[@"脚本", @"桥", @"dylib"]];
+    _seg = [[UISegmentedControl alloc] initWithItems:@[@"脚本", @"桥", @"资源包"]];
     _seg.translatesAutoresizingMaskIntoConstraints = NO; _seg.selectedSegmentIndex = 0;
     [_seg addTarget:self action:@selector(segChanged) forControlEvents:UIControlEventValueChanged];
     if (emb) {                                  // 深色现代样式，跟外壳同一套配色
@@ -4663,7 +4637,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
     _hintLabel.translatesAutoresizingMaskIntoConstraints = NO;
     _hintLabel.font = [UIFont systemFontOfSize:11.0f];
     _hintLabel.textColor = emb ? RM_MUTED : [UIColor secondaryLabelColor];
-    _hintLabel.text = @"脚本: 点击运行 · 桥: 右侧开关 · dylib: 长按可重载/移除 · 右上角 + 新建";
+    _hintLabel.text = @"脚本: 点击运行 · 桥: 右侧开关 · 资源包: 点击查看详情 · 右上角 + 导入 .rct";
     [self.view addSubview:_hintLabel];
 
     // 内嵌模式用 insetGrouped：圆角卡片行，现代观感；模态模式保持原来的 plain
@@ -4707,7 +4681,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
     for (NSString *f in docsB) { [br addObject:f]; [seen addObject:f]; }
     for (NSString *f in bundledScripts()) { if ([f hasPrefix:@"bridge_"] && [f hasSuffix:@".js"] && ![seen containsObject:f]) { [br addObject:f]; [seen addObject:f]; } }
     _bridges = br;
-    _dylibs = RYDylibList();   // V2.5.0
+    _packs = [[RYResourcePackManager shared] allPacks];   // V2.6.0
     [_table reloadData];
 }
 - (void)segChanged { [self refreshRM]; }
@@ -4716,128 +4690,34 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:e]; nav.modalPresentationStyle = UIModalPresentationFormSheet; [self presentViewController:nav animated:YES completion:nil]; }
     else if (_seg.selectedSegmentIndex == 1) { EditorVC *e = [[EditorVC alloc] init]; e.hostVC = self; e.isBridge = YES; e.isEdit = NO;
         UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:e]; nav.modalPresentationStyle = UIModalPresentationFormSheet; [self presentViewController:nav animated:YES completion:nil]; }
-    else if (_seg.selectedSegmentIndex == 2) {   // V2.5.0：加载 dylib 弹窗
-        BOOL hasCert = RYDylibHasCertificate();
-        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"加载 dylib"
-            message:hasCert
-              ? @"已配置证书：选中 dylib 后将【重签后装载】。\n若 dylib 已签好且 Team ID 匹配，可选「不重签」直接装载。"
-              : @"⚠ 未配齐证书：选中 dylib 后将【直接装载】（不重签）。\n如需重签请到「设置 → 证书」配齐 p12 / provision；直接装载要求 dylib 已签好且 Team ID 与主 App 一致。"
+    else if (_seg.selectedSegmentIndex == 2) {   // V2.6.0：导入 .rct 资源包
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"导入资源包"
+            message:@"选择 .rct 文件（本质是 zip）。包内需含 system.json + bridge/ + script/ 目录。"
             preferredStyle:UIAlertControllerStyleAlert];
-        [a addAction:[UIAlertAction actionWithTitle:@"选择 dylib 文件" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+        [a addAction:[UIAlertAction actionWithTitle:@"选择 .rct 文件" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
             UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-                initForOpeningContentTypes:@[[UTType typeWithIdentifier:@"public.dylib"] ?: [UTType typeWithIdentifier:@"public.data"]]
+                initForOpeningContentTypes:@[[UTType typeWithIdentifier:@"public.archive"] ?: [UTType typeWithIdentifier:@"public.data"]]
                 asCopy:YES];
             picker.delegate = self;
             picker.allowsMultipleSelection = NO;
             picker.modalPresentationStyle = UIModalPresentationFormSheet;
             [self presentViewController:picker animated:YES completion:nil];
         }]];
-        if (!hasCert) {
-            [a addAction:[UIAlertAction actionWithTitle:@"去设置配证书" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
-                [self dismissViewControllerAnimated:YES completion:nil];
-                // 切到设置 Tab
-                if ([self.parentViewController isKindOfClass:[UITabBarController class]]) {
-                    ((UITabBarController *)self.parentViewController).selectedIndex = 2;
-                }
-            }]];
-        }
-        [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-        [self presentViewController:a animated:YES completion:nil];
-    }
-}
-// V2.5.5：文件选择器回调 —— 同名检查（GUI 专属，CLI 不干预）
+// V2.6.0：资源包导入回调
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
     if (urls.count == 0) return;
-    NSURL *url = urls[0];
-    BOOL sec = [url startAccessingSecurityScopedResource];
-    NSString *fname = [url.lastPathComponent copy];
-    NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:fname];
-    NSError *err = nil;
-    [[NSFileManager defaultManager] copyItemAtURL:url toURL:[NSURL fileURLWithPath:tmp] error:&err];
-    if (sec) [url stopAccessingSecurityScopedResource];
-    if (err) { [self alert:[NSString stringWithFormat:@"读取文件失败: %@", err.localizedDescription]]; return; }
-
-    // 同名冲突：GUI 询问「更名保留 / 覆盖 / 取消」（CLI dylibInstall 不做此检查）
-    NSString *docsDylib = [docsDir() stringByAppendingPathComponent:@"Dylibs"];
-    NSString *destPath = [docsDylib stringByAppendingPathComponent:fname];
-    if ([[NSFileManager defaultManager] fileExistsAtPath:destPath]) {
-        UIAlertController *dup = [UIAlertController alertControllerWithTitle:@"同名 dylib 已存在"
-            message:[NSString stringWithFormat:@"「%@」已装载过。请选择：\n· 更名保留：两份共存\n· 覆盖：替换原文件\n· 取消：放弃本次导入", fname]
-            preferredStyle:UIAlertControllerStyleAlert];
-        [dup addAction:[UIAlertAction actionWithTitle:@"更名保留" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
-            NSString *base = [fname stringByDeletingPathExtension], *ext = [fname pathExtension];
-            NSString *renamed = [NSString stringWithFormat:@"%@-copy.%@", base, ext];
-            NSInteger n = 1;
-            while ([[NSFileManager defaultManager] fileExistsAtPath:[docsDylib stringByAppendingPathComponent:renamed]]) {
-                renamed = [NSString stringWithFormat:@"%@-copy%ld.%@", base, (long)++n, ext];
-            }
-            [self loadDylibFromTmp:tmp displayName:renamed];
-        }]];
-        [dup addAction:[UIAlertAction actionWithTitle:@"覆盖" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *_) {
-            [self loadDylibFromTmp:tmp displayName:fname];
-        }]];
-        [dup addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-        if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
-            dup.popoverPresentationController.sourceView = self.view;
-            dup.popoverPresentationController.sourceRect = CGRectMake(self.view.bounds.size.width/2, 60, 1, 1);
-        }
-        [self presentViewController:dup animated:YES completion:nil];
-        return;
-    }
-    [self loadDylibFromTmp:tmp displayName:fname];
+    NSDictionary *r = [[RYResourcePackManager shared] importRCT:urls[0]];
+    NSString *msg = [r[@"ok"] boolValue]
+        ? [NSString stringWithFormat:@"✅ 已导入资源包「%@」\n标识: %@", r[@"name"], r[@"key"]]
+        : [NSString stringWithFormat:@"❌ 导入失败\n%@", r[@"error"] ?: @"未知错误"];
+    [self alert:msg];
+    [self refreshRM];
 }
 
-- (void)loadDylibFromTmp:(NSString *)tmp displayName:(NSString *)fname {
-    BOOL hasCert = RYDylibHasCertificate();
-    UIAlertController *wait = [UIAlertController alertControllerWithTitle:@"装载 dylib"
-        message:hasCert ? @"正在重签并装载…\n0%" : @"正在直接装载…\n0%" preferredStyle:UIAlertControllerStyleAlert];
-    UIProgressView *pv = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
-    pv.progress = 0; pv.translatesAutoresizingMaskIntoConstraints = NO;
-    [wait.view addSubview:pv];
-    [NSLayoutConstraint activateConstraints:@[
-        [pv.leadingAnchor constraintEqualToAnchor:wait.view.leadingAnchor constant:20],
-        [pv.trailingAnchor constraintEqualToAnchor:wait.view.trailingAnchor constant:-20],
-        [pv.bottomAnchor constraintEqualToAnchor:wait.view.bottomAnchor constant:-52]]];
-    [self presentViewController:wait animated:YES completion:nil];
-
-    __weak typeof(self) weakSelf = self;
-    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
-        NSDictionary *r = RYDylibInstall(tmp, !hasCert /* 无证书必须直接装载 */, nil, nil, nil,
-            ^(NSString *phase, int percent) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    pv.progress = percent / 100.0f;
-                    wait.message = [NSString stringWithFormat:@"%@…\n%d%%", phase, percent];
-                });
-            });
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [wait dismissViewControllerAnimated:YES completion:^{
-                NSString *msg;
-                if ([r[@"ok"] boolValue]) {
-                    // 持久化到 Documents/Dylibs（覆盖或新名），供下次同名检查 / 重载用
-                    NSString *dir = [docsDir() stringByAppendingPathComponent:@"Dylibs"];
-                    [[NSFileManager defaultManager] createDirectoryAtPath:dir withIntermediateDirectories:YES attributes:nil error:nil];
-                    NSString *dst = [dir stringByAppendingPathComponent:fname];
-                    NSError *ce = nil;
-                    if ([[NSFileManager defaultManager] fileExistsAtPath:dst])
-                        [[NSFileManager defaultManager] removeItemAtPath:dst error:nil];
-                    [[NSFileManager defaultManager] copyItemAtPath:tmp toPath:dst error:&ce];
-                    msg = [NSString stringWithFormat:@"✅ 装载成功\n%@ v%@\n已保存到 Dylibs/%@%@", r[@"name"] ?: @"?", r[@"version"] ?: @"?", fname,
-                           ce ? [NSString stringWithFormat:@"\n⚠ 保存失败: %@", ce.localizedDescription] : @""];
-                    if (r[@"warning"]) msg = [msg stringByAppendingFormat:@"\n⚠ %@", r[@"warning"]];
-                } else {
-                    msg = [NSString stringWithFormat:@"❌ 装载失败\n%@\n\n错误码: %@", r[@"error"] ?: @"未知错误", r[@"code"] ?: @"-"];
-                }
-                [weakSelf alert:msg];
-                [weakSelf refreshRM];
-            }];
-        });
-    });
-}
-- (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
     if (_seg.selectedSegmentIndex == 0) return _scripts.count;
     if (_seg.selectedSegmentIndex == 1) return _bridges.count;
-    return _dylibs.count;   // V2.5.0 dylib 段
+    return _packs.count;   // V2.6.0 资源包段
 }
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *c = [tv dequeueReusableCellWithIdentifier:@"c"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -4858,13 +4738,13 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         UISwitch *sw = [[UISwitch alloc] init]; sw.on = en; sw.tag = ip.row;
         if (self.embedded) sw.onTintColor = RM_ACCENT;
         [sw addTarget:self action:@selector(toggleBridge:) forControlEvents:UIControlEventValueChanged]; c.accessoryView = sw; }
-    else if (_seg.selectedSegmentIndex == 2) {   // V2.5.0 dylib
-        NSDictionary *d = _dylibs[ip.row];
-        c.textLabel.text = d[@"name"];
-        BOOL bundled = [d[@"bundled"] boolValue];
-        NSString *detail = [NSString stringWithFormat:@"v%@ · %@", d[@"version"] ?: @"?", d[@"description"] ?: @""];
-        if (bundled) detail = [detail stringByAppendingString:@" · 内置(锁定)"];
-        else if ([d[@"loaded"] boolValue]) detail = [detail stringByAppendingString:@" · 已装载"];
+    else if (_seg.selectedSegmentIndex == 2) {   // V2.6.0 资源包
+        RYResourcePackInfo *p = _packs[ip.row];
+        c.textLabel.text = p.name;
+        NSString *status = p.enabled ? @"已启用" : @"已禁用";
+        NSString *detail = [NSString stringWithFormat:@"%@ · %@ · %lu 桥 / %lu 脚本",
+                            status, p.version ?: @"?", (unsigned long)p.bridges.count, (unsigned long)p.scripts.count];
+        if (p.builtin) detail = [detail stringByAppendingString:@" · 内置"];
         c.detailTextLabel.text = detail;
         c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         c.accessoryView = nil;
@@ -4874,27 +4754,37 @@ static NSString *RYAutorunRunCapture(NSString *code) {
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
     if (_seg.selectedSegmentIndex == 0) RunCode(self, loadScriptByName(_scripts[ip.row]));
-    else if (_seg.selectedSegmentIndex == 2) {   // V2.5.0 dylib 详情/重载
-        NSDictionary *d = _dylibs[ip.row];
-        NSString *name = d[@"name"];
-        BOOL bundled = [d[@"bundled"] boolValue];
-        UIAlertController *a = [UIAlertController alertControllerWithTitle:name
-            message:[NSString stringWithFormat:@"版本: %@\n说明: %@\n路径: %@\n%@",
-                     d[@"version"] ?: @"?", d[@"description"] ?: @"(无)", d[@"path"] ?: @"?",
-                     bundled ? @"内置基准库：不可禁用/删除/修改。" : @"用户动态库：可重载/移除。"]
+    else if (_seg.selectedSegmentIndex == 2) {   // V2.6.0 资源包详情（渐进式披露）
+        RYResourcePackInfo *p = _packs[ip.row];
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:p.name
+            message:[NSString stringWithFormat:@"%@\n%@\n版本: %@ · %@\n桥: %lu · 脚本: %lu\n状态: %@",
+                     p.desc ?: @"(无简介)", p.builtin ? @"内置资源包（可禁用/删除）" : @"用户资源包",
+                     p.version ?: @"?", p.key, (unsigned long)p.bridges.count, (unsigned long)p.scripts.count,
+                     p.enabled ? @"启用" : @"禁用"]
             preferredStyle:UIAlertControllerStyleAlert];
-        if (!bundled) {
-            [a addAction:[UIAlertAction actionWithTitle:@"重载" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
-                NSDictionary *r = RYDylibReload(name);
-                [self alert:[NSString stringWithFormat:@"%@\n%@", [r[@"ok"] boolValue] ? @"重载成功" : @"重载失败", r[@"error"] ?: @""]];
+        [a addAction:[UIAlertAction actionWithTitle:p.enabled ? @"禁用此包" : @"启用此包" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+            [[RYResourcePackManager shared] setPack:p.key enabled:!p.enabled];
+            [self refreshRM];
+        }]];
+        // 桥列表：每个桥一行 action，标题带启用/禁用状态
+        for (NSString *bridge in p.bridges) {
+            BOOL ben = [p.bridgeStates[bridge] boolValue];
+            [a addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"%@ 桥: %@", ben ? @"禁用" : @"启用", bridge]
+                style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+                [[RYResourcePackManager shared] setBridge:bridge enabled:!ben inPack:p.key];
                 [self refreshRM];
             }]];
         }
-        [a addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
-        if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
-            a.popoverPresentationController.sourceView = tv;
-            a.popoverPresentationController.sourceRect = [tv rectForRowAtIndexPath:ip];
-        }
+        [a addAction:[UIAlertAction actionWithTitle:@"打开文件 App（资源包目录）" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+            NSString *dir = [[RYResourcePackManager shared] rootDir];
+            NSURL *u = [NSURL fileURLWithPath:dir isDirectory:YES];
+            [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+        }]];
+        [a addAction:[UIAlertAction actionWithTitle:@"删除此包" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *_) {
+            [[RYResourcePackManager shared] deletePack:p.key];
+            [self refreshRM];
+        }]];
+        [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
         [self presentViewController:a animated:YES completion:nil];
     }
 }
@@ -4936,24 +4826,16 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
         if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) { a.popoverPresentationController.sourceView = _table; a.popoverPresentationController.sourceRect = CGRectMake(p.x, p.y, 1, 1); }
         [self presentViewController:a animated:YES completion:nil];
-    } else if (_seg.selectedSegmentIndex == 2) {   // V2.5.0 dylib 长按：重载/移除
-        NSDictionary *d = _dylibs[ip.row];
-        NSString *name = d[@"name"];
-        BOOL bundled = [d[@"bundled"] boolValue];
-        UIAlertController *a = [UIAlertController alertControllerWithTitle:name
-            message:bundled ? @"内置基准库：不可禁用/删除/修改。" : @"用户动态库：可重载 / 移除。"
-            preferredStyle:UIAlertControllerStyleActionSheet];
-        [a addAction:[UIAlertAction actionWithTitle:@"重载" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
-            NSDictionary *r = RYDylibReload(name);
-            [self alert:[NSString stringWithFormat:@"%@\n%@", [r[@"ok"] boolValue] ? @"✅ 重载成功" : @"❌ 重载失败", r[@"error"] ?: @""]];
-            [self refreshRM];
+    } else if (_seg.selectedSegmentIndex == 2) {   // V2.6.0 资源包长按：快捷禁用/删除
+        RYResourcePackInfo *p = _packs[ip.row];
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:p.name
+            message:@"快捷操作（详情请点按单元格）" preferredStyle:UIAlertControllerStyleActionSheet];
+        [a addAction:[UIAlertAction actionWithTitle:p.enabled ? @"禁用" : @"启用" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+            [[RYResourcePackManager shared] setPack:p.key enabled:!p.enabled]; [self refreshRM];
         }]];
-        if (!bundled)
-            [a addAction:[UIAlertAction actionWithTitle:@"移除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *_) {
-                NSDictionary *r = RYDylibRemove(name);
-                [self alert:[NSString stringWithFormat:@"%@\n%@", [r[@"ok"] boolValue] ? @"已移除" : @"移除失败", r[@"error"] ?: @""]];
-                [self refreshRM];
-            }]];
+        [a addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *_) {
+            [[RYResourcePackManager shared] deletePack:p.key]; [self refreshRM];
+        }]];
         [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
         if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) { a.popoverPresentationController.sourceView = _table; a.popoverPresentationController.sourceRect = CGRectMake(p.x, p.y, 1, 1); }
         [self presentViewController:a animated:YES completion:nil];
@@ -5470,7 +5352,7 @@ UIViewController *RYMakeLegacyConsoleVC(void) {
 @implementation AppDelegate
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)opts {
     RYInstallCrashLogger();          // 第一件事：装崩溃捕获（后面任何崩溃都留证据）
-    RYDylibLoadBundledIfNeeded();    // V2.5.0：装载内置锚点 RyConsole标准-1.0（不可禁用/删除/修改）
+    [[RYResourcePackManager shared] ensureBuiltinPacks];   // V2.6.0：生成内置资源包
 
     // 清掉"上次进程被强杀"残留的灵动岛：强杀不会给我们任何回调，只能在下次启动补刀
     int32_t swept = ryLiveActivitySweep();
