@@ -2,9 +2,10 @@
 
 RyConsole 研究控制台（未签名 IPA 云构建）
 
-> 当前版本：**V2.5.0**（build 77，2026-12-05）
+> 当前版本：**V2.5.1**（build 78，2026-12-05）
 
 ## 更新说明
+- **V2.5.1**：内嵌 zsign（OpenSSL3）签名引擎，dylib 重签在设备端完成（GUI 与 Agent 命令均可用）。
 - **V2.5.0**：运行时 dylib 原语包（资源 Tab dylib 页 + 加载弹窗 + 重载按钮；Agent 命令 dylibInstall/Reload/List；证书配置 + 设置渐进式披露；内置锚点 RyConsole标准-1.0；模板工程 + 云构建）。
 
 - **V2.4.36**：新增结构化 OOL mach 消息原语 `machMsgSendOol` / `machMsgRecvOol`（桥内按 xnu LP64 布局构造 `mach_msg_header_t` + `mach_msg_body_t` + `mach_msg_ool_descriptor_t`，无需手写字节）；`primHelp` 补登记 `memAlloc` / `memFree` / `machMsgSend` / `machMsgRecv` / `iokitCallEx` / `iokitCallPort` / `vmAlloc` 族 + syscall 实际用例。旧的 `machMsgSend` / `machMsgRecv` 签名保留供 A/B 回归。
