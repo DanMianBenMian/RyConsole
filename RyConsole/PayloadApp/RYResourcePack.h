@@ -38,4 +38,11 @@
 - (void)fetchOfficialPacks:(void (^)(NSArray<NSDictionary *> *packs, NSString *error))done;
 // 从官方源安装/更新某个包：下载 .rct 数据 → 导入
 - (NSDictionary *)installOfficialPack:(NSString *)rctName data:(NSData *)data;
+// JS 命令接口（供 RYConsole 原语注册）
+- (NSArray *)cmdPackList;
+- (NSDictionary *)cmdPackInfo:(NSString *)key;
+- (NSDictionary *)cmdPackSet:(NSString *)key enabled:(BOOL)enabled;
+- (NSDictionary *)cmdPackRemove:(NSString *)key;
+- (NSDictionary *)cmdPackBridge:(NSString *)key bridge:(NSString *)bridge enabled:(BOOL)enabled;
+- (NSDictionary *)cmdPackImport:(NSString *)path;
 @end
