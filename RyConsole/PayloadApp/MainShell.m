@@ -13,10 +13,8 @@
 #import "RYPermLog.h"        // V2.4.17：复制地址弹窗要用分类端点 RYNetworkEndpointsJSON
 #import "RyExec.h"
 #import "RyShellBridge.h"
-#import "RYDylibLoader.h"   // V2.5.0：证书配置（设置页）+ dylib 状态
 #import <stdlib.h>
 #import <math.h>
-@import UniformTypeIdentifiers;   // V2.5.0：dylib / 证书文件选择器
 
 // build61：远程连接查询函数原型（main.m 导出，供本文件调用；与 RYAutorunRunning 同机制）
 NSString *RYRemoteLastCode(void);
@@ -853,14 +851,9 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
 @property (nonatomic, weak) id host;   // RYSettingsPane，供事件回传
 @end
 
-@interface RYSettingsPane : UIView <UITextFieldDelegate, UIDocumentPickerDelegate>
+@interface RYSettingsPane : UIView <UITextFieldDelegate>
 @property (nonatomic, strong) UITextField *portField;
 @property (nonatomic, strong) UITextField *timeoutField;
-@property (nonatomic, assign) NSInteger certPickKind;   // 0=p12, 1=provision
-// 二级页面上的控件引用（present 期间有效）
-@property (nonatomic, strong) UIButton *certP12Btn;
-@property (nonatomic, strong) UIButton *certProvBtn;
-@property (nonatomic, strong) UILabel *certDetailLabel;
 - (UIViewController *)ry_topVC;
 @end
 
@@ -952,7 +945,6 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
         h.frame = CGRectMake(kPad, 10.0f, 120.0f, 20.0f);
         [self addSubview:h];
         [self menuRow:@"通用" icon:@"gear"                   tag:9501 tint:[UIColor systemGrayColor]];
-        [self menuRow:@"证书" icon:@"key.fill"               tag:9502 tint:[UIColor systemOrangeColor]];
         [self menuRow:@"维护" icon:@"wrench.and.screwdriver" tag:9503 tint:[UIColor systemGreenColor]];
         [self menuRow:@"关于" icon:@"info.circle.fill"       tag:9504 tint:[UIColor systemTealColor]];
     }
@@ -972,11 +964,10 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
 
 - (void)openPane:(UIButton *)sender {
     RYSubPaneVC *vc = [RYSubPaneVC new];
-    vc.paneKey = @{@9501:@"common", @9502:@"cert", @9503:@"maint", @9504:@"about"}[@(sender.tag)];
+    vc.paneKey = @{@9501:@"common", @9503:@"maint", @9504:@"about"}[@(sender.tag)];
     vc.host = self;
     vc.title = @{@9501:@"通用", @9502:@"证书", @9503:@"维护", @9504:@"关于"}[@(sender.tag)];
     if ([vc.paneKey isEqualToString:@"common"]) [self buildCommonPane:vc];
-    else if ([vc.paneKey isEqualToString:@"cert"]) [self buildCertPane:vc];
     else if ([vc.paneKey isEqualToString:@"maint"]) [self buildMaintPane:vc];
     else [self buildAboutPane:vc];
 
@@ -1023,182 +1014,7 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
 }
 
 // ---------- 二级页：证书（双态按钮）----------
-- (UIButton *)certButton:(NSString *)title icon:(NSString *)icon action:(SEL)action {
-    UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-    b.backgroundColor = RY_PANEL;
-    b.layer.cornerRadius = 12.0f;
-    b.layer.borderWidth = 0.5f;
-    b.layer.borderColor = RY_BORDER.CGColor;
-    b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
-    b.contentEdgeInsets = UIEdgeInsetsMake(0, 14, 0, 14);
-    UIImageSymbolConfiguration *sc = [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightMedium];
-    UIImageView *iv = [[UIImageView alloc] initWithImage:[[UIImage systemImageNamed:icon] imageWithConfiguration:sc]];
-    iv.tintColor = RY_ACCENT; iv.frame = CGRectMake(16, 14, 22, 22);
-    iv.contentMode = UIViewContentModeCenter; iv.tag = 9901;   // center 保证不变扁
-    [b addSubview:iv];
-    UILabel *t = ryLabel(title, 13.0f, RY_TEXT, NO);
-    t.tag = 9902; t.frame = CGRectMake(50, 7, 320, 36); t.numberOfLines = 2;
-    t.autoresizingMask = UIViewAutoresizingFlexibleWidth;   // 跟随按钮宽，不越界
-    [b addSubview:t];
-    [b addTarget:self action:action forControlEvents:UIControlEventTouchUpInside];
-    return b;
-}
-
-- (void)buildCertPane:(RYSubPaneVC *)vc {
-    // 用 ScrollView 承载：formSheet 尺寸不确定（iPhone 竖屏可能很矮），内容可滚动不截断
-    UIScrollView *sv = [[UIScrollView alloc] initWithFrame:vc.view.bounds];
-    sv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-    sv.alwaysBounceVertical = YES;
-    [vc.view addSubview:sv];
-    UIView *host = sv;   // 所有控件加到 scrollView
-
-    CGFloat w = vc.view.bounds.size.width;
-    CGFloat contentH = 400.0f;
-    sv.contentSize = CGSizeMake(w, contentH);
-
-    UILabel *intro = ryLabel(@"证书用于 dylib 重签。⚠ 必须用与主 App（全能签）相同的证书导出 p12 + provision，否则重签后 Team ID 不匹配、装载被拒。", 11.0f, RY_MUTED, NO);
-    intro.numberOfLines = 3; intro.frame = CGRectMake(20, 12, w - 40, 52); [host addSubview:intro];
-
-    self.certP12Btn = [self certButton:@"" icon:@"doc.badge.plus" action:@selector(onPickP12)];
-    self.certP12Btn.frame = CGRectMake(20, 72, w - 40, 50); [host addSubview:self.certP12Btn];
-    self.certProvBtn = [self certButton:@"" icon:@"doc.badge.plus" action:@selector(onPickProv)];
-    self.certProvBtn.frame = CGRectMake(20, 132, w - 40, 50); [host addSubview:self.certProvBtn];
-
-    UIButton *pass = [self certButton:@"p12 密码" icon:@"lock.fill" action:@selector(onSetPass)];
-    pass.frame = CGRectMake(20, 192, w - 40, 50); [host addSubview:pass];
-
-    self.certDetailLabel = ryLabel(@"", 11.0f, RY_MUTED, NO);
-    self.certDetailLabel.numberOfLines = 4;
-    self.certDetailLabel.frame = CGRectMake(20, 254, w - 40, 70);
-    [host addSubview:self.certDetailLabel];
-
-    UIButton *clear = ryButton(@"清除证书", self, @selector(onClearCert));
-    clear.frame = CGRectMake(20, 334, 120, 32); [host addSubview:clear];
-    [self refreshCertStatus];
-}
-
-// 证书按钮双态：未导入=虚线感（加号图标 + "点击导入"）；已导入=实色（勾图标 + 文件名/信息）
-- (void)setCertButton:(UIButton *)b configured:(BOOL)configured name:(NSString *)name {
-    UIImageView *iv = [b viewWithTag:9901];
-    UILabel *t = [b viewWithTag:9902];
-    if (configured) {
-        b.backgroundColor = [RY_ACCENT colorWithAlphaComponent:0.16f];
-        b.layer.borderColor = RY_ACCENT.CGColor;
-        iv.image = [[UIImage systemImageNamed:@"checkmark.circle.fill"] imageWithConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightMedium]];
-        iv.tintColor = RY_ACCENT;
-        t.text = [NSString stringWithFormat:@"%@\n%@", name ?: @"已配置（点按更换）", @"已导入 · 点按更换"];
-        t.textColor = RY_TEXT;
-    } else {
-        b.backgroundColor = RY_PANEL;
-        b.layer.borderColor = RY_BORDER.CGColor;
-        iv.image = [[UIImage systemImageNamed:@"doc.badge.plus"] imageWithConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightMedium]];
-        iv.tintColor = RY_MUTED;
-        t.text = [NSString stringWithFormat:@"%@\n点击导入", name ?: @"未配置"];
-        t.textColor = RY_MUTED;
-    }
-}
-
-- (void)refreshCertStatus {
-    NSUserDefaults *u = [NSUserDefaults standardUserDefaults];
-    NSString *p12 = [u stringForKey:@"ryc_dylib_cert_p12"];
-    NSString *prov = [u stringForKey:@"ryc_dylib_cert_prov"];
-    NSString *p12Tmp = [u stringForKey:@"ryc_dylib_cert_p12_tmp"];
-    NSString *provTmp = [u stringForKey:@"ryc_dylib_cert_prov_tmp"];
-    BOOL hasP12 = p12.length > 0 || p12Tmp.length > 0;
-    BOOL hasProv = prov.length > 0 || provTmp.length > 0;
-    [self setCertButton:self.certP12Btn configured:hasP12 name:p12 ?: p12Tmp];
-    [self setCertButton:self.certProvBtn configured:hasProv name:prov ?: provTmp];
-    if (self.certDetailLabel) {
-        BOOL has = RYDylibHasCertificate();
-        self.certDetailLabel.text = has
-            ? [NSString stringWithFormat:@"✅ 已配齐 · 可用于 dylib 重签\np12: %@\nprovision: %@", p12 ?: @"?", prov ?: @"?"]
-            : @"⚠ 未配齐：dylib 装载必须走「不重签」。\n需同时导入 p12 与 provision。";
-    }
-}
-
-- (void)onPickP12 { _certPickKind = 0; [self openCertPicker]; }
-- (void)onPickProv { _certPickKind = 1; [self openCertPicker]; }
-- (void)openCertPicker {
-    UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
-        initForOpeningContentTypes:@[[UTType typeWithIdentifier:@"public.data"]] asCopy:YES];
-    picker.delegate = self;
-    picker.modalPresentationStyle = UIModalPresentationFormSheet;
-    [[self ry_topVC] presentViewController:picker animated:YES completion:nil];
-}
-- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
-    if (urls.count == 0) return;
-    NSURL *url = urls[0];
-    BOOL sec = [url startAccessingSecurityScopedResource];
-    NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:[url.lastPathComponent copy]];
-    NSError *err = nil;
-    [[NSFileManager defaultManager] copyItemAtURL:url toURL:[NSURL fileURLWithPath:tmp] error:&err];
-    if (sec) [url stopAccessingSecurityScopedResource];
-    if (err) { NSLog(@"[cert] copy err %@", err); return; }
-    NSUserDefaults *u = [NSUserDefaults standardUserDefaults];
-    NSString *key = _certPickKind == 0 ? @"ryc_dylib_cert_p12_tmp" : @"ryc_dylib_cert_prov_tmp";
-    [u setObject:tmp forKey:key]; [u synchronize];
-    [self refreshCertStatus];
-    [self commitCertIfReady];
-}
-- (void)onSetPass {
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"p12 密码"
-        message:@"输入 p12 导出密码（无密码留空）" preferredStyle:UIAlertControllerStyleAlert];
-    [a addTextFieldWithConfigurationHandler:^(UITextField *tf) { tf.secureTextEntry = YES; tf.placeholder = @"密码"; }];
-    [a addAction:[UIAlertAction actionWithTitle:@"保存" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
-        NSString *p = a.textFields.firstObject.text ?: @"";
-        [[NSUserDefaults standardUserDefaults] setObject:p forKey:@"ryc_dylib_cert_password"];
-        [[NSUserDefaults standardUserDefaults] synchronize];
-        [self commitCertIfReady];
-    }]];
-    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-    [[self ry_topVC] presentViewController:a animated:YES completion:nil];
-}
-- (void)commitCertIfReady {
-    NSUserDefaults *u = [NSUserDefaults standardUserDefaults];
-    NSString *p12 = [u stringForKey:@"ryc_dylib_cert_p12_tmp"];
-    NSString *prov = [u stringForKey:@"ryc_dylib_cert_prov_tmp"];
-    if (!p12.length || !prov.length) return;
-    NSString *pass = [u stringForKey:@"ryc_dylib_cert_password"] ?: @"";
-    NSDictionary *r = RYDylibConfigureCert(p12, pass, prov);
-    [self refreshCertStatus];
-    UIAlertController *a = [UIAlertController alertControllerWithTitle:[r[@"ok"] boolValue] ? @"✅ 证书已保存" : @"❌ 证书配置失败"
-        message:[r[@"ok"] boolValue] ? @"已可用于 dylib 重签。" : (r[@"error"] ?: @"") preferredStyle:UIAlertControllerStyleAlert];
-    [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleDefault handler:nil]];
-    [[self ry_topVC] presentViewController:a animated:YES completion:nil];
-}
-- (void)onClearCert {
-    RYDylibClearCert();
-    NSUserDefaults *u = [NSUserDefaults standardUserDefaults];
-    [u removeObjectForKey:@"ryc_dylib_cert_p12_tmp"];
-    [u removeObjectForKey:@"ryc_dylib_cert_prov_tmp"];
-    [u synchronize];
-    [self refreshCertStatus];
-}
-
-// ---------- 二级页：维护 ----------
-- (void)buildMaintPane:(RYSubPaneVC *)vc {
-    CGFloat w = vc.view.bounds.size.width;
-    UIButton *clear = ryButton(@"清空 Autorun 日志", self, @selector(onClearLog));
-    clear.frame = CGRectMake(20, 24, MIN(w - 40, 260), 38); [vc.view addSubview:clear];
-    UIButton *legacy = ryButton(@"经典界面（旧版控制台）", self, @selector(onLegacy));
-    legacy.frame = CGRectMake(20, 72, MIN(w - 40, 260), 38); [vc.view addSubview:legacy];
-}
-
-// ---------- 二级页：关于 ----------
-- (void)buildAboutPane:(RYSubPaneVC *)vc {
-    CGFloat w = vc.view.bounds.size.width;
-    UIButton *disc = ryButton(@"免责声明 / 使用条款", self, @selector(onDisclaimer));
-    disc.frame = CGRectMake(20, 24, MIN(w - 40, 240), 38); [vc.view addSubview:disc];
-    UILabel *about = ryLabel(@"RyConsole · 个人安全研究工具\n本应用含 AI 生成内容（Ryan / Hy3）\n仅供自有设备研究使用", 11.0f, RY_MUTED, NO);
-    about.numberOfLines = 3; about.frame = CGRectMake(20, 80, w - 40, 60); [vc.view addSubview:about];
-    NSString *sv = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
-    NSString *bv = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"?";
-    UILabel *ver = ryLabel([NSString stringWithFormat:@"v%@ (%@)", sv, bv], 11.0f, RY_MUTED, YES);
-    ver.frame = CGRectMake(20, 148, w - 40, 20); [vc.view addSubview:ver];
-}
-
 - (void)onSave {
-    [self commitCertIfReady];
     NSInteger p = [self.portField.text integerValue];
     NSInteger t = [self.timeoutField.text integerValue];
     if (p > 0 && p < 65536) [[NSUserDefaults standardUserDefaults] setInteger:p forKey:@"ryc_port"];
