@@ -257,9 +257,26 @@ static NSString * const RYOfficialRepo = @"https://api.github.com/repos/DanMianB
         for (NSDictionary *item in j) {
             NSString *nm = item[@"name"] ?: @"";
             if (![nm hasSuffix:@".rct"]) continue;
-            [packs addObject:@{@"name":nm, @"download":item[@"download_url"] ?: @"", @"size":item[@"size"] ?: @0}];
+            NSString *key = [nm stringByDeletingPathExtension];
+            [packs addObject:[NSMutableDictionary dictionaryWithDictionary:@{
+                @"name":nm, @"key":key, @"download":item[@"download_url"] ?: @"", @"size":item[@"size"] ?: @0}]];
         }
-        dispatch_async(dispatch_get_main_queue(), ^{ done(packs, nil); });
+        // 拉版本清单 versions.json：{ "ryc_safety": "1.0", ... }
+        NSString *vurl = @"https://raw.githubusercontent.com/DanMianBenMian/RyConsole/main/ResourcePack/versions.json";
+        NSURLRequest *vreq = [NSURLRequest requestWithURL:[NSURL URLWithString:vurl]
+                                             cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
+        [[s dataTaskWithRequest:vreq completionHandler:^(NSData *vd, NSURLResponse *vr, NSError *ve) {
+            if (vd && !ve) {
+                NSDictionary *versions = [NSJSONSerialization JSONObjectWithData:vd options:0 error:nil];
+                if ([versions isKindOfClass:[NSDictionary class]]) {
+                    for (NSMutableDictionary *p in packs) {
+                        NSString *ver = versions[p[@"key"]];
+                        if (ver) p[@"version"] = ver;
+                    }
+                }
+            }
+            dispatch_async(dispatch_get_main_queue(), ^{ done(packs, nil); });
+        }] resume];
     }] resume];
 }
 
