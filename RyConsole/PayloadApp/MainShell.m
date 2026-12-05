@@ -955,8 +955,10 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     [super layoutSubviews];
     CGFloat w = self.bounds.size.width;
     CGFloat y = 40.0f;
-    for (NSInteger t = 9501; t <= 9504; t++) {
-        UIButton *b = [self viewWithTag:t];
+    NSArray *tags = @[@9501, @9503, @9504];   // 9502(证书)已移除——不留空档
+    for (NSNumber *tn in tags) {
+        UIButton *b = [self viewWithTag:[tn integerValue]];
+        if (!b) continue;
         b.frame = CGRectMake(kPad, y, w - kPad * 2, 48.0f);
         y += 58.0f;
     }
@@ -966,7 +968,10 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     RYSubPaneVC *vc = [RYSubPaneVC new];
     vc.paneKey = @{@9501:@"common", @9503:@"maint", @9504:@"about"}[@(sender.tag)];
     vc.host = self;
-    vc.title = @{@9501:@"通用", @9502:@"证书", @9503:@"维护", @9504:@"关于"}[@(sender.tag)];
+    NSString *paneTitle = @{@9501:@"通用", @9503:@"维护", @9504:@"关于"}[@(sender.tag)] ?: @"设置";
+    vc.title = paneTitle;
+    vc.navigationItem.title = paneTitle;
+    vc.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;  // 避免大标题与返回键冲突
     if ([vc.paneKey isEqualToString:@"common"]) [self buildCommonPane:vc];
     else if ([vc.paneKey isEqualToString:@"maint"]) [self buildMaintPane:vc];
     else [self buildAboutPane:vc];
