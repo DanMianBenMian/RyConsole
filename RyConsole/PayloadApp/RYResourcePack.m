@@ -305,7 +305,6 @@ static NSString * const RYOfficialRepo = @"https://api.github.com/repos/DanMianB
     return @{@"ok":@YES, @"key":base, @"name":meta[@"name"], @"version":meta[@"version"] ?: @"?",
              @"desc":meta[@"description"] ?: @""};
 }
-@
 
 #pragma mark - JS 命令接口
 static NSDictionary *ryPackDict(RYResourcePackInfo *p) {
