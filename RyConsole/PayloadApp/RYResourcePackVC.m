@@ -283,6 +283,16 @@ void RYPresentAddPackPicker(UIViewController *viewer, void (^onImport)(void)) {
 @property (nonatomic, strong) UIActivityIndicatorView *spin;
 @end
 
+// 版本号比较：v1 < v2 返回 YES（简单 x.y 数值比较）
+static BOOL rpVersionOlder(NSString *a, NSString *b) {
+    NSArray *x = [a componentsSeparatedByString:@"."], *y = [b componentsSeparatedByString:@"."];
+    NSInteger xi = [x.firstObject integerValue], yi = [y.firstObject integerValue];
+    if (xi != yi) return xi < yi;
+    NSInteger xj = x.count > 1 ? [x[1] integerValue] : 0;
+    NSInteger yj = y.count > 1 ? [y[1] integerValue] : 0;
+    return xj < yj;
+}
+
 @implementation RYOfficialPacksVC
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -332,11 +342,14 @@ void RYPresentAddPackPicker(UIViewController *viewer, void (^onImport)(void)) {
     NSString *name = item[@"name"] ?: @"?";
     NSString *key = [name stringByDeletingPathExtension];
     RYResourcePackInfo *local = [[RYResourcePackManager shared] packForKey:key];
+    NSString *remoteVer = item[@"version"] ?: @"?";
     c.textLabel.text = name;
-    c.detailTextLabel.text = local ? [NSString stringWithFormat:@"本地 v%@", local.version ?: @"?"] : @"仓库官方包";
+    c.detailTextLabel.text = local ? [NSString stringWithFormat:@"本地 v%@ · 官方 v%@", local.version ?: @"?", remoteVer]
+                                   : [NSString stringWithFormat:@"官方 v%@", remoteVer];
     UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
     NSString *label; UIColor *color;
     if (!local) { label = @"安装"; color = [UIColor systemGreenColor]; }
+    else if (rpVersionOlder(local.version ?: @"0", remoteVer)) { label = @"更新"; color = [UIColor systemBlueColor]; }
     else { label = @"已安装"; color = [UIColor systemGrayColor]; }
     [btn setTitle:label forState:UIControlStateNormal];
     [btn setTitleColor:color forState:UIControlStateNormal];
