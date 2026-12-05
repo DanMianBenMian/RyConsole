@@ -10,8 +10,8 @@
 //
 
 #import "RYDylibLoader.h"
+#import "RYZSignBridge.h"
 #import <dlfcn.h>
-#import <Security/Security.h>
 
 typedef NSDictionary *(*RYManifestFn)(void);
 typedef void (*RYRegisterFn)(id);
@@ -148,13 +148,31 @@ NSDictionary *RYDylibClearCert(void) {
 
 #pragma mark - 签名门禁
 
-// 下一版接 zsign；本版明确未就绪，不假装成功。
+// V2.5.1：内嵌 zsign（OpenSSL3）签名引擎，设备端直接重签 dylib。
 static NSDictionary *RYDylibReSign(NSString *srcPath, NSString *dstPath,
+                                   NSString *p12Path, NSString *password, NSString *provPath,
                                    void (^progress)(NSString *phase, int percent)) {
-    if (progress) progress(@"检查签名引擎", 10);
-    return @{@"ok":@NO,
-             @"error":@"重签引擎尚未接入（下一版内嵌 zsign）。当前可用「不重签」装载已签好且 Team ID 匹配的 dylib；或先到设置页配好证书等待引擎更新。",
-             @"code":@"SIGN_ENGINE_PENDING"};
+    if (progress) progress(@"读取证书", 15);
+    NSUserDefaults *u = [NSUserDefaults standardUserDefaults];
+    NSString *certDir = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/Certs"];
+    NSString *p12 = p12Path ?: [certDir stringByAppendingPathComponent:([u stringForKey:kRYCertP12] ?: @"")];
+    NSString *prov = provPath ?: [certDir stringByAppendingPathComponent:([u stringForKey:kRYCertProv] ?: @"")];
+    NSString *pass = password ?: ([u stringForKey:kRYCertPass] ?: @"");
+    if (![[NSFileManager defaultManager] fileExistsAtPath:p12] || ![[NSFileManager defaultManager] fileExistsAtPath:prov])
+        return @{@"ok":@NO, @"error":@"证书文件不存在（请到设置页重新配置）", @"code":@"CERT_FILE_MISSING"};
+    if (progress) progress(@"zsign 重签中", 40);
+    char err[512] = {0};
+    int rc = RYZSignDylib([srcPath UTF8String], [dstPath UTF8String],
+                          [p12 UTF8String], [pass UTF8String], [prov UTF8String], err, (int)sizeof(err));
+    if (rc != 0) {
+        NSString *msg = [NSString stringWithUTF8String:err];
+        return @{@"ok":@NO,
+                 @"error":([NSString stringWithFormat:@"zsign 重签失败 (rc=%d): %@", rc, msg.length ? msg : @"未知错误"]),
+                 @"code":@"ZSIGN_FAILED"};
+    }
+    if (progress) progress(@"签名完成", 80);
+    NSString *engine = [NSString stringWithUTF8String:RYZSignVersion()] ?: @"zsign";
+    return @{@"ok":@YES, @"path":dstPath, @"engine":engine};
 }
 
 // iOS 没有 SecStaticCode 那套 Code Signing API（macOS-only）。改为直接解析 Mach-O 的
@@ -233,7 +251,7 @@ NSDictionary *RYDylibInstall(NSString *path, BOOL allowUnsigned, NSString *certP
                      @"error":@"未配置证书且未指定「不重签」。请到「设置 → 证书」配齐 p12/provision，或显式传 noResign=1（仅装载已签好且 Team ID 匹配的 dylib）。",
                      @"code":@"NO_CERT_NO_RESIGN"};
         NSString *tmp = [[NSTemporaryDirectory() stringByAppendingPathComponent:[[path lastPathComponent] stringByDeletingPathExtension]] stringByAppendingPathExtension:@"dylib"];
-        NSDictionary *sr = RYDylibReSign(path, tmp, progress);
+        NSDictionary *sr = RYDylibReSign(path, tmp, certPath, password, provPath, progress);
         if (![sr[@"ok"] boolValue]) return sr;
         finalPath = tmp;
     } else if (progress) {
