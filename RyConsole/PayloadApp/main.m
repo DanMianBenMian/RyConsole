@@ -4831,14 +4831,14 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) { a.popoverPresentationController.sourceView = _table; a.popoverPresentationController.sourceRect = CGRectMake(p.x, p.y, 1, 1); }
         [self presentViewController:a animated:YES completion:nil];
     } else if (_seg.selectedSegmentIndex == 2) {   // V2.6.0 资源包长按：快捷禁用/删除
-        RYResourcePackInfo *p = _packs[ip.row];
-        UIAlertController *a = [UIAlertController alertControllerWithTitle:p.name
+        RYResourcePackInfo *pack = _packs[ip.row];
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:pack.name
             message:@"快捷操作（详情请点按单元格）" preferredStyle:UIAlertControllerStyleActionSheet];
-        [a addAction:[UIAlertAction actionWithTitle:p.enabled ? @"禁用" : @"启用" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
-            [[RYResourcePackManager shared] setPack:p.key enabled:!p.enabled]; [self refreshRM];
+        [a addAction:[UIAlertAction actionWithTitle:pack.enabled ? @"禁用" : @"启用" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+            [[RYResourcePackManager shared] setPack:pack.key enabled:!pack.enabled]; [self refreshRM];
         }]];
         [a addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *_) {
-            [[RYResourcePackManager shared] deletePack:p.key]; [self refreshRM];
+            [[RYResourcePackManager shared] deletePack:pack.key]; [self refreshRM];
         }]];
         [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
         if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) { a.popoverPresentationController.sourceView = _table; a.popoverPresentationController.sourceRect = CGRectMake(p.x, p.y, 1, 1); }
