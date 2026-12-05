@@ -2,11 +2,12 @@
 
 RyConsole 研究控制台（未签名 IPA 云构建）
 
-> 当前版本：**V2.5.1**（build 78，2026-12-05）
+> 当前版本：**V2.6.1**（build 84，2026-12-05）
 
 ## 更新说明
-- **V2.5.1**：内嵌 zsign（OpenSSL3）签名引擎，dylib 重签在设备端完成（GUI 与 Agent 命令均可用）。
-- **V2.5.0**：运行时 dylib 原语包（资源 Tab dylib 页 + 加载弹窗 + 重载按钮；Agent 命令 dylibInstall/Reload/List；证书配置 + 设置渐进式披露；内置锚点 RyConsole标准-1.0；模板工程 + 云构建）。
+- **V2.6.1**：资源包体系完善——官方源（安装/更新/已安装三态 + 环形进度并发下载）、6 个 `pack*` 命令、安全安装（失败不损坏本地包）、纯 native zip 解压、彻底删除包、UI 重做。
+- **V2.6.0**：架构重置——110+ 元原语全部 compiled in main（12 能力域）；移除 zsign/OpenSSL 与运行时 dylib 体系；脚本/桥/资源包三段并列，桥经资源包整合分发。
+- **V2.5.1 / V2.5.0**：（历史）dylib 运行时原语包 + zsign 签名引擎——已在 V2.6.0 移除。
 
 - **V2.4.36**：新增结构化 OOL mach 消息原语 `machMsgSendOol` / `machMsgRecvOol`（桥内按 xnu LP64 布局构造 `mach_msg_header_t` + `mach_msg_body_t` + `mach_msg_ool_descriptor_t`，无需手写字节）；`primHelp` 补登记 `memAlloc` / `memFree` / `machMsgSend` / `machMsgRecv` / `iokitCallEx` / `iokitCallPort` / `vmAlloc` 族 + syscall 实际用例。旧的 `machMsgSend` / `machMsgRecv` 签名保留供 A/B 回归。
 - **V2.4.35**：`memAlloc` / `memFree`（vmAlloc 别名，持久可写）+ `machMsgSend` / `machMsgRecv`（超时版，`MACH_RCV_TIMEOUT`，不挂 eval）；`primHelp` 改为自动发现已注册原语。
@@ -16,6 +17,20 @@ RyConsole 研究控制台（未签名 IPA 云构建）
 - **V2.4.26**：基于 V2.4.24 远程连接能力持续迭代，修复若干问题并增强沙盒逃逸 JS 探针。
 - **V2.4.24**：新增「远程连接」模式 —— RyConsoleServer（PC 端 aiohttp 双 WS 中继 + 内置 cloudflared quick tunnel 隧道 + token 鉴权），并支持远程保活与灵动岛实时活动。
 - 历史版本与完整变更见 Releases 页面，以及仓库内 `RyConsole/ERRATA_AND_TOOLING.md` / `RyConsole/PRIMITIVES.md`。
+
+## 资源包（V2.6+ 核心）
+
+「资源」Tab 三段并列：**脚本 / 桥 / 资源包**。原生能力全部编译进主程序，
+JS 层的桥与脚本通过 `.rct` 资源包整合分发——改能力不用重编 IPA。
+
+- **资源包 = `.rct` 文件（zip）**，结构 `system.json` + `bridge/*.js` + `script/*.js`。
+- 内置两包：`ryc_safety`（安全兜底）、`ryc_standard`（标准 JS 桥 + engine.js）。
+- 官方源：GitHub `ResourcePack/` 目录，可视化安装/更新/删除；导入本地 `.rct` 走同一套安全安装。
+- 所有包（含内置）可禁用/彻底删除，桥可单独开关。
+- Agent 命令：`packList()` / `packInfo(key)` / `packSet(key,on)` / `packRemove(key)` /
+  `packBridge(key,bridge,on)` / `packImport(path)`。
+
+详见 Skill `ryconsole-autorun` 的「资源系统」章节（含从零制作并发布资源包的流程）。
 
 ## 简介
 
