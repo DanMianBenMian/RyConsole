@@ -33,5 +33,9 @@
 - (NSDictionary *)importRCT:(NSURL *)url;    // 导入 .rct → 解压 → 返回 {ok,key,name,...}
 - (NSArray<NSString *> *)enabledBridgeSources;  // 所有启用包的启用桥源码（按包名排序）
 - (NSArray<NSString *> *)scriptSourcesForPack:(NSString *)key;
-- (void)ensureBuiltinPacks;                  // 首次启动生成两个内置包
+- (void)ensureBuiltinPacks;                  // 首次启动生成三个内置包
+// 官方源（GitHub ResourcePack 目录）
+- (void)fetchOfficialPacks:(void (^)(NSArray<NSDictionary *> *packs, NSString *error))done;
+// 从官方源安装/更新某个包：下载 .rct 数据 → 导入
+- (NSDictionary *)installOfficialPack:(NSString *)rctName data:(NSData *)data;
 @end
