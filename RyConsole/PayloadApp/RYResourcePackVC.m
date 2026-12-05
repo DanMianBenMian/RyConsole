@@ -84,9 +84,28 @@ void RYPresentAddPackPicker(UIViewController *viewer, void (^onImport)(void)) {
 }
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:NO];
-    if (self.mode == 2) {
-        NSArray *srcs = [[RYResourcePackManager shared] scriptSourcesForPack:self.packKey];
-        if (ip.row < srcs.count) [[NSNotificationCenter defaultCenter] postNotificationName:@"RYRunScriptSource" object:srcs[ip.row]];
+    if (self.mode != 2 || ip.row >= self.pack.scripts.count) return;
+    // 按文件名直接读源码（不用 scriptSourcesForPack——那个会跳过空文件导致行号错位）
+    NSString *fname = self.pack.scripts[ip.row];
+    NSString *path = [[[[[RYResourcePackManager shared] rootDir] stringByAppendingPathComponent:self.packKey]
+                       stringByAppendingPathComponent:@"script"] stringByAppendingPathComponent:fname];
+    NSString *src = [NSString stringWithContentsOfFile:path encoding:NSUTF8StringEncoding error:nil];
+    if (!src.length) {
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"脚本为空或不可读"
+            message:fname preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];
+        return;
+    }
+    // ★ 先关掉浮窗再发通知：否则 ResourceManagerVC 正在 present 浮窗，
+    //   RunCode 里再 present 输出页会被系统拒绝（Attempt to present while presentation in progress）。
+    NSString *runSrc = [src copy];
+    if (self.navigationController && self.navigationController.presentingViewController) {
+        [self.navigationController dismissViewControllerAnimated:YES completion:^{
+            [[NSNotificationCenter defaultCenter] postNotificationName:@"RYRunScriptSource" object:runSrc];
+        }];
+    } else {
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"RYRunScriptSource" object:runSrc];
     }
 }
 - (void)toggleBridge:(UISwitch *)sw {
