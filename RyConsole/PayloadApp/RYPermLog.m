@@ -55,7 +55,9 @@ static NSDictionary *RYHighRiskMap(void) {
             @"fileAppend":        @"追加写文件",
             @"fileDelete":        @"删除文件",
             @"tcpSend":           @"对外发原始 TCP 数据（可能把设备信息带出去）",
-            @"xpcSendMsg":        @"向系统服务发 XPC 消息（可能触发服务端行为）"
+            @"xpcSendMsg":        @"向系统服务发 XPC 消息（可能触发服务端行为）",
+            @"packRemove":        @"彻底删除资源包（不可恢复）",
+            @"packImport":        @"从本地导入资源包并执行其中 JS 桥"
         }];
         for (NSString *k in RYMetaRiskMap()) if (!merged[k]) merged[k] = @"元原语：能力较强，调用前请确认目标与参数";
         for (NSString *k in RYRuntimeRiskMap()) if (!merged[k]) merged[k] = @"元原语：可改变运行时行为，调用前请确认";
@@ -80,7 +82,8 @@ static NSArray *RYManagedNormal(void) {
               @"xpcConn", @"xpcClose", @"xpcProbe", @"xpcLookup",
               @"appInfo", @"getPid", @"getEntitlements", @"dumpEntitlements",
               @"sysctlGet", @"sleep", @"hexEncode", @"bytesB64", @"b64Bytes",
-              @"crashGuardStatus", @"crashGuardSet", @"primHelp", @"primErrors", @"primMissing"]];
+              @"crashGuardStatus", @"crashGuardSet", @"primHelp", @"primErrors", @"primMissing",
+              @"packList", @"packInfo", @"packSet", @"packBridge"]];
         [all addObjectsFromArray:[RYMetaRiskMap() allKeys]];
         [all addObjectsFromArray:RYMetaDomainMap().allKeys];
         [all addObjectsFromArray:RYRuntimeDomainMap().allKeys];
