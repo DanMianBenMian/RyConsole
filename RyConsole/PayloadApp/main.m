@@ -7,6 +7,8 @@
 #import <mach-o/getsect.h>
 #import <mach-o/ldsyms.h>
 #import <string.h>
+#import <errno.h>
+#import <stdlib.h>
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <sys/socket.h>
 #import <netinet/in.h>
@@ -728,7 +730,21 @@ static NSString *machMsgSendOolNative(NSDictionary *opts) {
         if (![item isKindOfClass:[NSDictionary class]])
             return @"{\"ok\":false,\"error\":\"ool entry must be {addr,size}\"}";
         NSString *addrHex = item[@"addr"];
-        unsigned long long addr = (unsigned long long)objcHexToPtr(addrHex);
+        // 地址解析：不用 objcHexToPtr（定义在 1325 行之后，此处直接调会触发
+        // -Werror=implicit-function-declaration）。也不能用 ryHexToData——它要求偶数长度，
+        // 而实际地址串形如 "0x118924000"（去掉 0x 后 9 位奇数）会返回 nil。
+        // 用 strtoull 严格解析：必须 0x 前缀 + 全 hex + 16 位以内，溢出/非法一律拒绝。
+        unsigned long long addr = 0;
+        const char *cs = [addrHex isKindOfClass:[NSString class]] ? [addrHex UTF8String] : NULL;
+        if (!cs || strncmp(cs, "0x", 2) != 0 || strlen(cs) < 3 || strlen(cs) > 18) {
+            return [NSString stringWithFormat:@"{\"ok\":false,\"error\":\"ool[%lu] bad addr (need 0x… hex, <=16 digits)\"}", (unsigned long)i];
+        }
+        char *endp = NULL;
+        errno = 0;
+        addr = strtoull(cs + 2, &endp, 16);
+        if (errno == ERANGE || endp == cs + 2 || *endp != '\0') {
+            return [NSString stringWithFormat:@"{\"ok\":false,\"error\":\"ool[%lu] bad addr (strtoull reject)\"}", (unsigned long)i];
+        }
         unsigned long long sz = [item[@"size"] unsignedLongLongValue];
         if (addr == 0) {
             return [NSString stringWithFormat:@"{\"ok\":false,\"error\":\"ool[%lu] bad addr (need 0x… hex)\"}", (unsigned long)i];
