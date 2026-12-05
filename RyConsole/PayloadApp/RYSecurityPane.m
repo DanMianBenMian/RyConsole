@@ -141,11 +141,9 @@
     [v addSubview:tip];
 
     self.cmdSearch = [[UISearchBar alloc] init];
-    self.cmdSearch.translatesAutoresizingMaskIntoConstraints = NO;
-    self.cmdSearch.placeholder = @"搜索命令名（如 task / posix / mach）";
-    self.cmdSearch.barStyle = UIBarStyleBlack;
+    self.cmdSearch.placeholder = @"搜索命令名";
     self.cmdSearch.delegate = self;
-    [v addSubview:self.cmdSearch];
+    self.cmdSearch.barTintColor = SP_BG;
 
     self.cmdTable = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
     self.cmdTable.translatesAutoresizingMaskIntoConstraints = NO;
@@ -158,14 +156,13 @@
         [tip.topAnchor constraintEqualToAnchor:v.topAnchor constant:0],
         [tip.leadingAnchor constraintEqualToAnchor:v.leadingAnchor constant:0],
         [tip.trailingAnchor constraintEqualToAnchor:v.trailingAnchor constant:0],
-        [self.cmdSearch.topAnchor constraintEqualToAnchor:tip.bottomAnchor constant:6],
-        [self.cmdSearch.leadingAnchor constraintEqualToAnchor:v.leadingAnchor constant:-8],
-        [self.cmdSearch.trailingAnchor constraintEqualToAnchor:v.trailingAnchor constant:8],
-        [self.cmdTable.topAnchor constraintEqualToAnchor:self.cmdSearch.bottomAnchor constant:4],
+        [self.cmdTable.topAnchor constraintEqualToAnchor:tip.bottomAnchor constant:8],
         [self.cmdTable.leadingAnchor constraintEqualToAnchor:v.leadingAnchor constant:0],
         [self.cmdTable.trailingAnchor constraintEqualToAnchor:v.trailingAnchor constant:0],
         [self.cmdTable.bottomAnchor constraintEqualToAnchor:v.bottomAnchor constant:0]
     ]];
+    self.cmdTable.tableHeaderView = self.cmdSearch;
+    [self.cmdSearch sizeToFit];
 }
 
 #pragma mark - ③ 日志
