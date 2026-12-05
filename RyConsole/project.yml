@@ -12,7 +12,6 @@ targets:
       - path: PayloadApp
         excludes:
           - "Widget/**"
-          - "ZSign/**"          # zsign 静态库/头文件：下面单独作为 library 链接，不当源码编译
       - path: PayloadApp/AppIcon.xcassets
       - path: RyConsoleScripts
         buildPhase: resources
@@ -24,8 +23,8 @@ targets:
         MinimumOSVersion: "16.0"
         # ---- 版本号单一事实源（V2.3.0 起）：UI 左上角 / statusJSON / appInfo 都从 Bundle 读这里 ----
         # ★ 此前 UI 左上角是硬编码 @"v1.1"，Info.plist 里又没有版本键 → 永远显示 v1.1
-        CFBundleShortVersionString: "2.5.5"
-        CFBundleVersion: "82"
+        CFBundleShortVersionString: "2.6.0"
+        CFBundleVersion: "83"
         UIFileSharingEnabled: true
         UISupportsDocumentBrowser: true
         LSSupportsOpeningDocumentsInPlace: true
@@ -86,7 +85,7 @@ targets:
         CODE_SIGN_IDENTITY: ""
         CODE_SIGNING_ALLOWED: "NO"
         PRODUCT_BUNDLE_IDENTIFIER: com.research.ryconsole
-        OTHER_LDFLAGS: "-framework UIKit -framework Foundation -framework JavaScriptCore -framework IOSurface -framework Security -framework IOKit -framework AVFoundation -lc++ $(SRCROOT)/PayloadApp/ZSign/libzsignios.a"
+        OTHER_LDFLAGS: "-framework UIKit -framework Foundation -framework JavaScriptCore -framework IOSurface -framework Security -framework IOKit -framework AVFoundation"
         # 主 target 现在含 Swift（LiveActivity.swift）→ 不设 SWIFT_VERSION 会直接构建报错
         SWIFT_VERSION: "5.0"
 
