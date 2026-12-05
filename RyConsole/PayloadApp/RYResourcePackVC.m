@@ -371,7 +371,7 @@ void RYPresentAddPackPicker(UIViewController *viewer, void (^onImport)(void)) {
     NSDictionary *item = self.remote[sender.tag];
     NSString *urlStr = item[@"download"] ?: @"";
     if (!urlStr.length) return;
-    [[NSURLSession sharedSession] dataTaskWithURL:[NSURL URLWithString:urlStr] completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
+    [[NSURLSession sharedSession] dataTaskWithRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:urlStr]] completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
         if (e || !data) { dispatch_async(dispatch_get_main_queue(), ^{ [self alert:@"下载失败" msg:e.localizedDescription ?: @""]; }); return; }
         NSDictionary *res = [[RYResourcePackManager shared] installOfficialPack:item[@"name"] data:data];
         dispatch_async(dispatch_get_main_queue(), ^{
