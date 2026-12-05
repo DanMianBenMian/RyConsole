@@ -277,10 +277,73 @@ void RYPresentAddPackPicker(UIViewController *viewer, void (^onImport)(void)) {
 @end
 
 #pragma mark - 官方源页面
-@interface RYOfficialPacksVC () <UITableViewDataSource, UITableViewDelegate>
+#pragma mark - 环形进度（App Store 风格：蓝色环 + 中间蓝色方块，点击取消）
+@interface RPDownloadRing : UIView
+@property (nonatomic, strong) CAShapeLayer *trackLayer;
+@property (nonatomic, strong) CAShapeLayer *progressLayer;
+@property (nonatomic, strong) UIView *square;
+@property (nonatomic, copy) void (^onCancel)(void);
+- (void)setProgressValue:(CGFloat)p;
+@end
+
+@implementation RPDownloadRing
+- (instancetype)initWithFrame:(CGRect)frame {
+    self = [super initWithFrame:frame];
+    if (self) {
+        self.backgroundColor = [UIColor clearColor];
+        _trackLayer = [CAShapeLayer layer];
+        _trackLayer.fillColor = [UIColor clearColor].CGColor;
+        _trackLayer.strokeColor = [UIColor systemGray4Color].CGColor;
+        _trackLayer.lineWidth = 5;
+        _trackLayer.lineCap = kCALineCapRound;
+        [self.layer addSublayer:_trackLayer];
+
+        _progressLayer = [CAShapeLayer layer];
+        _progressLayer.fillColor = [UIColor clearColor].CGColor;
+        _progressLayer.strokeColor = [UIColor systemBlueColor].CGColor;
+        _progressLayer.lineWidth = 5;
+        _progressLayer.lineCap = kCALineCapRound;
+        _progressLayer.strokeEnd = 0;
+        [self.layer addSublayer:_progressLayer];
+
+        // 中间蓝色圆角方块（App Store 图标风格），点击取消
+        CGFloat sq = 34;
+        _square = [[UIView alloc] initWithFrame:CGRectMake((frame.size.width - sq)/2, (frame.size.height - sq)/2, sq, sq)];
+        _square.backgroundColor = [UIColor systemBlueColor];
+        _square.layer.cornerRadius = 8;
+        _square.userInteractionEnabled = YES;
+        UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(cancelTapped)];
+        [_square addGestureRecognizer:tap];
+        [self addSubview:_square];
+    }
+    return self;
+}
+- (void)layoutSubviews {
+    [super layoutSubviews];
+    CGFloat r = self.bounds.size.width / 2 - 6;
+    UIBezierPath *p = [UIBezierPath bezierPathWithArcCenter:CGPointMake(self.bounds.size.width/2, self.bounds.size.height/2)
+                                                     radius:r startAngle:-M_PI_2 endAngle:M_PI_2*3 clockwise:YES];
+    _trackLayer.path = p.CGPath;
+    _progressLayer.path = p.CGPath;
+    _trackLayer.frame = self.bounds;
+    _progressLayer.frame = self.bounds;
+    CGFloat sq = 34;
+    _square.frame = CGRectMake((self.bounds.size.width - sq)/2, (self.bounds.size.height - sq)/2, sq, sq);
+}
+- (void)setProgressValue:(CGFloat)p { _progressLayer.strokeEnd = MAX(0, MIN(1, p)); }
+- (void)cancelTapped { if (self.onCancel) self.onCancel(); }
+@end
+
+@interface RYOfficialPacksVC () <UITableViewDataSource, UITableViewDelegate, NSURLSessionDownloadDelegate>
 @property (nonatomic, strong) NSArray<NSDictionary *> *remote;
 @property (nonatomic, strong) UITableView *tv;
 @property (nonatomic, strong) UIActivityIndicatorView *spin;
+@property (nonatomic, strong) UIView *downloadMask;
+@property (nonatomic, strong) RPDownloadRing *ring;
+@property (nonatomic, strong) NSURLSessionDownloadTask *downloadTask;
+@property (nonatomic, assign) BOOL downloading;
+@property (nonatomic, copy) NSString *pendingPackName;
+@property (nonatomic, assign) NSInteger pendingRow;
 @end
 
 // 版本号比较：v1 < v2 返回 YES（简单 x.y 数值比较）
@@ -329,7 +392,13 @@ static BOOL rpVersionOlder(NSString *a, NSString *b) {
         [self.tv reloadData];
     }];
 }
-- (void)back { [self dismissViewControllerAnimated:YES completion:nil]; }
+- (void)back {
+    if (self.downloading) {
+        // 下载中禁止退出官方源页面（点击方块可取消下载）
+        return;
+    }
+    [self dismissViewControllerAnimated:YES completion:nil];
+}
 
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return self.remote.count ?: 1; }
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
@@ -381,29 +450,81 @@ static BOOL rpVersionOlder(NSString *a, NSString *b) {
     [self presentViewController:a animated:YES completion:nil];
 }
 - (void)install:(UIButton *)sender {
+    if (self.downloading) return;
     NSDictionary *item = self.remote[sender.tag];
     NSString *urlStr = item[@"download"] ?: @"";
     if (!urlStr.length) return;
-    NSURL *u = [NSURL URLWithString:urlStr];
-    NSURLRequest *req = [NSURLRequest requestWithURL:u];
-    NSURLSessionDataTask *task = [[NSURLSession sharedSession] dataTaskWithRequest:req
-        completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
-            if (e || !data) {
-                dispatch_async(dispatch_get_main_queue(), ^{
-                    [self alert:@"下载失败" msg:(e.localizedDescription ?: @"")];
-                });
-                return;
-            }
-            NSDictionary *res = [[RYResourcePackManager shared] installOfficialPack:item[@"name"] data:data];
-            BOOL ok = [res[@"ok"] boolValue];
-            NSString *title = ok ? @"安装成功" : @"安装失败";
-            NSString *msg = ok ? [NSString stringWithFormat:@"%@ v%@", res[@"name"], res[@"version"]] : (res[@"error"] ?: @"");
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [self alert:title msg:msg];
-                [self.tv reloadData];
-            });
-        }];
-    [task resume];
+
+    self.downloading = YES;
+    self.pendingPackName = item[@"name"] ?: @"资源包";
+    self.pendingRow = sender.tag;
+    self.navigationItem.leftBarButtonItem.enabled = NO;
+
+    // 全屏遮罩 + 环形进度（点击中间方块取消）
+    UIView *mask = [[UIView alloc] initWithFrame:self.view.bounds];
+    mask.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.45];
+    mask.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    [self.view addSubview:mask];
+    self.downloadMask = mask;
+
+    CGFloat R = 110;
+    RPDownloadRing *ring = [[RPDownloadRing alloc] initWithFrame:CGRectMake((self.view.bounds.size.width-R)/2, (self.view.bounds.size.height-R)/2-30, R, R)];
+    ring.autoresizingMask = (UIViewAutoresizingFlexibleLeftMargin | UIViewAutoresizingFlexibleRightMargin |
+                             UIViewAutoresizingFlexibleTopMargin | UIViewAutoresizingFlexibleBottomMargin);
+    [mask addSubview:ring];
+    self.ring = ring;
+    __weak typeof(self) ws = self;
+    ring.onCancel = ^{ [ws cancelDownload]; };
+
+    UILabel *lbl = [[UILabel alloc] initWithFrame:CGRectMake(0, CGRectGetMaxY(ring.frame)+14, self.view.bounds.size.width, 20)];
+    lbl.text = [NSString stringWithFormat:@"正在下载 %@", ws.pendingPackName];
+    lbl.textColor = [UIColor whiteColor];
+    lbl.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    lbl.textAlignment = NSTextAlignmentCenter;
+    lbl.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    [mask addSubview:lbl];
+
+    NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration defaultSessionConfiguration];
+    NSURLSession *session = [NSURLSession sessionWithConfiguration:cfg delegate:self delegateQueue:[NSOperationQueue mainQueue]];
+    NSURLRequest *req = [NSURLRequest requestWithURL:[NSURL URLWithString:urlStr]
+                                        cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:60];
+    self.downloadTask = [session downloadTaskWithRequest:req];
+    [self.downloadTask resume];
+}
+
+- (void)cancelDownload {
+    [self.downloadTask cancel];
+    // didCompleteWithError 会清理 UI
+}
+
+#pragma mark - NSURLSessionDownloadDelegate
+- (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask
+      didWriteData:(int64_t)bytesWritten totalBytesWritten:(int64_t)totalBytesWritten totalBytesExpectedToWrite:(int64_t)totalBytesExpectedToWrite {
+    if (totalBytesExpectedToWrite > 0) [self.ring setProgressValue:(CGFloat)totalBytesWritten / (CGFloat)totalBytesExpectedToWrite];
+}
+- (void)URLSession:(NSURLSession *)session downloadTask:(NSURLSessionDownloadTask *)downloadTask
+ didFinishDownloadingToURL:(NSURL *)location {
+    NSData *data = [NSData dataWithContentsOfURL:location];
+    if (data) {
+        NSDictionary *res = [[RYResourcePackManager shared] installOfficialPack:self.pendingPackName data:data];
+        BOOL ok = [res[@"ok"] boolValue];
+        NSString *title = ok ? @"安装成功" : @"安装失败";
+        NSString *msg = ok ? [NSString stringWithFormat:@"%@ v%@", res[@"name"], res[@"version"]] : (res[@"error"] ?: @"");
+        dispatch_async(dispatch_get_main_queue(), ^{ [self alert:title msg:msg]; });
+    }
+}
+- (void)URLSession:(NSURLSession *)session task:(NSURLSessionTask *)task didCompleteWithError:(NSError *)error {
+    [session finishTasksAndInvalidate];
+    [self.downloadMask removeFromSuperview];
+    self.downloadMask = nil;
+    self.ring = nil;
+    self.downloading = NO;
+    self.downloadTask = nil;
+    self.navigationItem.leftBarButtonItem.enabled = YES;
+    [self.tv reloadData];
+    if (error && error.code != NSURLErrorCancelled) {
+        [self alert:@"下载失败" msg:error.localizedDescription ?: @""];
+    }
 }
 - (void)alert:(NSString *)title msg:(NSString *)msg {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:msg preferredStyle:UIAlertControllerStyleAlert];
