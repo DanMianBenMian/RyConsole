@@ -1006,7 +1006,9 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
 
     // ---- 维护 ----
     [self viewWithTag:9303].frame = CGRectMake(kPad, y, w - kPad * 2, 26.0f); y += 30.0f;
-    for (NSInteger t in @[ @9211, @9213 ]) {
+    NSArray *maintTags = @[ @9211, @9213 ];
+    for (NSNumber *tn in maintTags) {
+        NSInteger t = [tn integerValue];
         UIButton *b = [self viewWithTag:t]; b.hidden = !_expMaint;
         if (_expMaint) { [b setFrame:CGRectMake(kPad, y, MIN(w - kPad * 2, 240.0f), 32.0f)]; y += 40.0f; }
     }
