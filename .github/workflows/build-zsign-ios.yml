@@ -1,0 +1,73 @@
+name: Build zsign iOS static lib
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'zsign-ios/**'
+
+jobs:
+  build:
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Show SDK
+        run: xcrun --sdk iphoneos --show-sdk-version
+
+      - name: Download OpenSSL 3.x
+        run: |
+          curl -L -o openssl.tar.gz https://www.openssl.org/source/openssl-3.0.15.tar.gz
+          tar xzf openssl.tar.gz
+          echo "OPENSSL_DIR=$PWD/openssl-3.0.15" >> $GITHUB_ENV
+
+      - name: Build OpenSSL for iOS arm64
+        working-directory: openssl-3.0.15
+        run: |
+          export SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          export CC="$(xcrun --sdk iphoneos --find clang) -isysroot $SDK -arch arm64 -miphoneos-version-min=16.0"
+          export CFLAGS="-isysroot $SDK -arch arm64 -miphoneos-version-min=16.0 -O3"
+          export LDFLAGS="-isysroot $SDK -arch arm64"
+          ./Configure ios-common no-shared no-tests no-apps --prefix=$PWD/ios-out
+          make -j$(sysctl -n hw.ncpu)
+          make install_sw
+
+      - name: Build zsign static lib for iOS arm64
+        working-directory: zsign-ios
+        run: |
+          export SDK=$(xcrun --sdk iphoneos --show-sdk-path)
+          CXX="$(xcrun --sdk iphoneos --find clang++)"
+          CFLAGS="-isysroot $SDK -arch arm64 -miphoneos-version-min=16.0 -O3 -fobjc-arc -fno-exceptions"
+          INC="-Isrc -Isrc/common -Isrc/third-party/zlib -I$OPENSSL_DIR/ios-out/include"
+          # 编 zlib + minizip
+          mkdir -p build
+          for f in src/third-party/zlib/*.c; do
+            "$CXX" -x c $CFLAGS $INC -c "$f" -o "build/$(basename "$f" .c).o"
+          done
+          for f in src/third-party/minizip/ioapi.c src/third-party/minizip/zip.c src/third-party/minizip/unzip.c; do
+            "$CXX" -x c $CFLAGS $INC -c "$f" -o "build/$(basename "$f" .c).o"
+          done
+          # 编 zsign 核心（排除 zsign.cpp CLI main + certcheck.cpp 依赖 OCSP 网络）
+          for f in src/*.cpp src/common/*.cpp; do
+            b=$(basename "$f" .cpp)
+            [ "$b" = "zsign" ] && continue
+            "$CXX" $CFLAGS $INC -std=c++11 -c "$f" -o "build/$b.o"
+          done
+          # 打包静态库
+          libtool -static -o libzsignios.a build/*.o $OPENSSL_DIR/ios-out/lib/libssl.a $OPENSSL_DIR/ios-out/lib/libcrypto.a
+          ls -lh libzsignios.a
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zsign-ios
+          path: |
+            zsign-ios/libzsignios.a
+            zsign-ios/src/openssl.h
+            zsign-ios/src/macho.h
+            zsign-ios/src/common/json.h
+            zsign-ios/src/common/mach-o.h
+            zsign-ios/src/common/common.h
+            zsign-ios/src/zsign_wrapper.cpp
+          if-no-files-found: error
