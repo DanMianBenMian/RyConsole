@@ -296,6 +296,11 @@ static NSString * const RYOfficialRepo = @"https://api.github.com/repos/DanMianB
         return @{@"ok":@NO, @"error":@"安装移动失败（已回滚）"};
     }
     if (hadOld) [fm removeItemAtPath:backup error:nil];
+    // 安装后自动启用（清掉之前的禁用/删除标记）
+    NSMutableDictionary *st = [self stateFor:base];
+    st[@"enabled"] = @YES;
+    st[@"deleted"] = @NO;
+    [self saveStates];
 
     return @{@"ok":@YES, @"key":base, @"name":meta[@"name"], @"version":meta[@"version"] ?: @"?",
              @"desc":meta[@"description"] ?: @""};
