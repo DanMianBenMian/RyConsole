@@ -39,6 +39,8 @@
 #import "RYPermLog.h"
 #import "MainShell.h"
 #import "RyShellBridge.h"
+#import "RYDylibLoader.h"
+@import UniformTypeIdentifiers;   // V2.5.0：dylib 文件选择器
 // iOS SDK 不提供 IOSurface 的 umbrella 头(IOSurface.h 是 macOS 布局)，
 // 这里自前向声明用到的 C API；符号仍由 IOSurface.framework 链接时提供(project.yml 已 -framework IOSurface)。
 typedef struct __IOSurface *IOSurfaceRef;
@@ -3756,6 +3758,24 @@ ctx[@"runCommand"]=^NSString*(NSString *cmd){
             // ★ 打通 Tier 1：直接对 port name（含已 iokitClose 的 conn）发 IOConnectCallMethod，跳过 ryConnProblem 拦截
             ctx[@"iokitCallPort"]  = ^(NSNumber *conn, NSNumber *sel, NSArray *inp){ return iokitCallPortNative([conn longValue], [sel unsignedIntValue], inp); };
 
+            // ---- V2.5.0 运行时 dylib 原语包：Agent 命令 ----
+            // dylibInstall(path, opts?)  opts={noResign?:BOOL, cert?:path, password?:str, prov?:path}
+            //   有证书默认重签；noResign=1 跳过（仅载已签好 Team ID 匹配的库）；
+            //   无证书且未 noResign → 报错 NO_CERT_NO_RESIGN（不静默放行）。
+            ctx[@"dylibInstall"] = ^(NSString *path, NSDictionary *opts){
+                BOOL noResign = [opts[@"noResign"] boolValue];
+                return RYDylibInstall(path, noResign, opts[@"cert"], opts[@"password"], opts[@"prov"], nil);
+            };
+            ctx[@"dylibReload"] = ^(NSString *name){ return RYDylibReload(name); };
+            ctx[@"dylibList"]   = ^{ return RYDylibList(); };
+            ctx[@"dylibRemove"] = ^(NSString *name){ return RYDylibRemove(name); };
+            ctx[@"dylibCert"]   = ^(NSString *p12, NSString *pass, NSString *prov){
+                if (!p12) return RYDylibHasCertificate() ? @{@"ok":@YES,@"configured":@YES} : @{@"ok":@YES,@"configured":@NO};
+                return RYDylibConfigureCert(p12, pass, prov);
+            };
+            // 已加载 dylib 的原语注册到本 context（必须在 gate 包装前，dylib 原语同样被点名）
+            RYDylibRegisterIntoContext(ctx);
+
             // 给所有原生原语套一层"点名"包装。
             //   · 跳过 __ry_* 自身、跳过 print（print 调用太频繁，会把真正的凶手冲掉）
             //   · 只包函数，其它类型（对象/常量）原样不动
@@ -4564,13 +4584,14 @@ static NSString *RYAutorunRunCapture(NSString *code) {
 #define RM_ACCENT  [UIColor colorWithRed:0.184f green:0.506f blue:0.969f alpha:1.0f]  // #2f81f7
 
 @class ResourceManagerVC;
-@interface ResourceManagerVC : UIViewController <UITableViewDelegate, UITableViewDataSource>
+@interface ResourceManagerVC : UIViewController <UITableViewDelegate, UITableViewDataSource, UIDocumentPickerDelegate>
 @property (nonatomic, strong) UISegmentedControl *seg;
 @property (nonatomic, strong) UITableView *table;
 @property (nonatomic, strong) UILabel *hintLabel;
 @property (nonatomic, strong) UIButton *addBtn;
 @property (nonatomic, strong) NSArray *scripts;
 @property (nonatomic, strong) NSArray *bridges;
+@property (nonatomic, strong) NSArray *dylibs;     // V2.5.0 dylib 列表
 @property (nonatomic, assign) BOOL lpAdded;
 @property (nonatomic, assign) BOOL embedded;      // YES = 外壳内嵌面板
 @end
@@ -4588,7 +4609,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
     }
     CGFloat pad = emb ? 16.0f : 12.0f;
 
-    _seg = [[UISegmentedControl alloc] initWithItems:@[@"脚本", @"桥"]];
+    _seg = [[UISegmentedControl alloc] initWithItems:@[@"脚本", @"桥", @"dylib"]];
     _seg.translatesAutoresizingMaskIntoConstraints = NO; _seg.selectedSegmentIndex = 0;
     [_seg addTarget:self action:@selector(segChanged) forControlEvents:UIControlEventValueChanged];
     if (emb) {                                  // 深色现代样式，跟外壳同一套配色
@@ -4616,7 +4637,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
     _hintLabel.translatesAutoresizingMaskIntoConstraints = NO;
     _hintLabel.font = [UIFont systemFontOfSize:11.0f];
     _hintLabel.textColor = emb ? RM_MUTED : [UIColor secondaryLabelColor];
-    _hintLabel.text = @"点脚本 = 立即运行 · 长按 = 运行/编辑/删除 · 桥右侧开关控制启用";
+    _hintLabel.text = @"脚本: 点击运行 · 桥: 右侧开关 · dylib: 长按可重载/移除 · 右上角 + 新建";
     [self.view addSubview:_hintLabel];
 
     // 内嵌模式用 insetGrouped：圆角卡片行，现代观感；模态模式保持原来的 plain
@@ -4660,6 +4681,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
     for (NSString *f in docsB) { [br addObject:f]; [seen addObject:f]; }
     for (NSString *f in bundledScripts()) { if ([f hasPrefix:@"bridge_"] && [f hasSuffix:@".js"] && ![seen containsObject:f]) { [br addObject:f]; [seen addObject:f]; } }
     _bridges = br;
+    _dylibs = RYDylibList();   // V2.5.0
     [_table reloadData];
 }
 - (void)segChanged { [self refreshRM]; }
@@ -4668,9 +4690,88 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:e]; nav.modalPresentationStyle = UIModalPresentationFormSheet; [self presentViewController:nav animated:YES completion:nil]; }
     else if (_seg.selectedSegmentIndex == 1) { EditorVC *e = [[EditorVC alloc] init]; e.hostVC = self; e.isBridge = YES; e.isEdit = NO;
         UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:e]; nav.modalPresentationStyle = UIModalPresentationFormSheet; [self presentViewController:nav animated:YES completion:nil]; }
+    else if (_seg.selectedSegmentIndex == 2) {   // V2.5.0：加载 dylib 弹窗
+        BOOL hasCert = RYDylibHasCertificate();
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"加载 dylib"
+            message:hasCert
+              ? @"已配置证书：选中 dylib 后将【重签后装载】。\n若 dylib 已签好且 Team ID 匹配，可选「不重签」直接装载。"
+              : @"⚠ 未配齐证书：选中 dylib 后将【直接装载】（不重签）。\n如需重签请到「设置 → 证书」配齐 p12 / provision；直接装载要求 dylib 已签好且 Team ID 与主 App 一致。"
+            preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:@"选择 dylib 文件" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+            UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
+                initForOpeningContentTypes:@[[UTType typeWithIdentifier:@"public.dylib"] ?: [UTType typeWithIdentifier:@"public.data"]]
+                asCopy:YES];
+            picker.delegate = self;
+            picker.allowsMultipleSelection = NO;
+            picker.modalPresentationStyle = UIModalPresentationFormSheet;
+            [self presentViewController:picker animated:YES completion:nil];
+        }]];
+        if (!hasCert) {
+            [a addAction:[UIAlertAction actionWithTitle:@"去设置配证书" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+                [self dismissViewControllerAnimated:YES completion:nil];
+                // 切到设置 Tab
+                if ([self.parentViewController isKindOfClass:[UITabBarController class]]) {
+                    ((UITabBarController *)self.parentViewController).selectedIndex = 2;
+                }
+            }]];
+        }
+        [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];
+    }
+}
+// V2.5.0：文件选择器回调 —— 装载选中 dylib，带进度提示
+- (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
+    if (urls.count == 0) return;
+    NSURL *url = urls[0];
+    BOOL sec = [url startAccessingSecurityScopedResource];
+    NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:[url.lastPathComponent copy]];
+    NSError *err = nil;
+    [[NSFileManager defaultManager] copyItemAtURL:url toURL:[NSURL fileURLWithPath:tmp] error:&err];
+    if (sec) [url stopAccessingSecurityScopedResource];
+    if (err) { [self alert:[NSString stringWithFormat:@"读取文件失败: %@", err.localizedDescription]]; return; }
+
+    BOOL hasCert = RYDylibHasCertificate();
+    UIAlertController *wait = [UIAlertController alertControllerWithTitle:@"装载 dylib"
+        message:hasCert ? @"正在重签并装载…\n0%" : @"正在直接装载…\n0%" preferredStyle:UIAlertControllerStyleAlert];
+    UIProgressView *pv = [[UIProgressView alloc] initWithProgressViewStyle:UIProgressViewStyleDefault];
+    pv.progress = 0; pv.translatesAutoresizingMaskIntoConstraints = NO;
+    [wait.view addSubview:pv];
+    [NSLayoutConstraint activateConstraints:@[
+        [pv.leadingAnchor constraintEqualToAnchor:wait.view.leadingAnchor constant:20],
+        [pv.trailingAnchor constraintEqualToAnchor:wait.view.trailingAnchor constant:-20],
+        [pv.bottomAnchor constraintEqualToAnchor:wait.view.bottomAnchor constant:-52]]];
+    [self presentViewController:wait animated:YES completion:nil];
+
+    __weak typeof(self) weakSelf = self;
+    dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
+        NSDictionary *r = RYDylibInstall(tmp, !hasCert /* 无证书必须直接装载 */, nil, nil, nil,
+            ^(NSString *phase, int percent) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    pv.progress = percent / 100.0f;
+                    wait.message = [NSString stringWithFormat:@"%@…\n%d%%", phase, percent];
+                });
+            });
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [wait dismissViewControllerAnimated:YES completion:^{
+                NSString *msg;
+                if ([r[@"ok"] boolValue]) {
+                    msg = [NSString stringWithFormat:@"✅ 装载成功\n%@ v%@", r[@"name"] ?: @"?", r[@"version"] ?: @"?"];
+                    if (r[@"warning"]) msg = [msg stringByAppendingFormat:@"\n⚠ %@", r[@"warning"]];
+                } else {
+                    msg = [NSString stringWithFormat:@"❌ 装载失败\n%@\n\n错误码: %@", r[@"error"] ?: @"未知错误", r[@"code"] ?: @"-"];
+                }
+                [weakSelf alert:msg];
+                [weakSelf refreshRM];
+            }];
+        });
+    });
 }
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
-- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return _seg.selectedSegmentIndex == 0 ? _scripts.count : _bridges.count; }
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
+    if (_seg.selectedSegmentIndex == 0) return _scripts.count;
+    if (_seg.selectedSegmentIndex == 1) return _bridges.count;
+    return _dylibs.count;   // V2.5.0 dylib 段
+}
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *c = [tv dequeueReusableCellWithIdentifier:@"c"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
     if (self.embedded) {                     // 深色卡片行（配色对齐外壳）
@@ -4690,11 +4791,45 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         UISwitch *sw = [[UISwitch alloc] init]; sw.on = en; sw.tag = ip.row;
         if (self.embedded) sw.onTintColor = RM_ACCENT;
         [sw addTarget:self action:@selector(toggleBridge:) forControlEvents:UIControlEventValueChanged]; c.accessoryView = sw; }
+    else if (_seg.selectedSegmentIndex == 2) {   // V2.5.0 dylib
+        NSDictionary *d = _dylibs[ip.row];
+        c.textLabel.text = d[@"name"];
+        BOOL bundled = [d[@"bundled"] boolValue];
+        NSString *detail = [NSString stringWithFormat:@"v%@ · %@", d[@"version"] ?: @"?", d[@"description"] ?: @""];
+        if (bundled) detail = [detail stringByAppendingString:@" · 内置(锁定)"];
+        else if ([d[@"loaded"] boolValue]) detail = [detail stringByAppendingString:@" · 已装载"];
+        c.detailTextLabel.text = detail;
+        c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        c.accessoryView = nil;
+    }
     return c;
 }
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
     if (_seg.selectedSegmentIndex == 0) RunCode(self, loadScriptByName(_scripts[ip.row]));
+    else if (_seg.selectedSegmentIndex == 2) {   // V2.5.0 dylib 详情/重载
+        NSDictionary *d = _dylibs[ip.row];
+        NSString *name = d[@"name"];
+        BOOL bundled = [d[@"bundled"] boolValue];
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:name
+            message:[NSString stringWithFormat:@"版本: %@\n说明: %@\n路径: %@\n%@",
+                     d[@"version"] ?: @"?", d[@"description"] ?: @"(无)", d[@"path"] ?: @"?",
+                     bundled ? @"内置基准库：不可禁用/删除/修改。" : @"用户动态库：可重载/移除。"]
+            preferredStyle:UIAlertControllerStyleAlert];
+        if (!bundled) {
+            [a addAction:[UIAlertAction actionWithTitle:@"重载" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+                NSDictionary *r = RYDylibReload(name);
+                [self alert:[NSString stringWithFormat:@"%@\n%@", [r[@"ok"] boolValue] ? @"重载成功" : @"重载失败", r[@"error"] ?: @""]];
+                [self refreshRM];
+            }]];
+        }
+        [a addAction:[UIAlertAction actionWithTitle:@"关闭" style:UIAlertActionStyleCancel handler:nil]];
+        if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
+            a.popoverPresentationController.sourceView = tv;
+            a.popoverPresentationController.sourceRect = [tv rectForRowAtIndexPath:ip];
+        }
+        [self presentViewController:a animated:YES completion:nil];
+    }
 }
 - (void)toggleBridge:(UISwitch *)sw {
     if (_seg.selectedSegmentIndex != 1) return;
@@ -4731,6 +4866,27 @@ static NSString *RYAutorunRunCapture(NSString *code) {
             [a addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *_) { deleteDocScript(n); [self refreshRM]; }]];
         else
             [a addAction:[UIAlertAction actionWithTitle:@"禁用" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *_) { setBridgeEnabled(n, NO); [self refreshRM]; }]];
+        [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+        if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) { a.popoverPresentationController.sourceView = _table; a.popoverPresentationController.sourceRect = CGRectMake(p.x, p.y, 1, 1); }
+        [self presentViewController:a animated:YES completion:nil];
+    } else if (_seg.selectedSegmentIndex == 2) {   // V2.5.0 dylib 长按：重载/移除
+        NSDictionary *d = _dylibs[ip.row];
+        NSString *name = d[@"name"];
+        BOOL bundled = [d[@"bundled"] boolValue];
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:name
+            message:bundled ? @"内置基准库：不可禁用/删除/修改。" : @"用户动态库：可重载 / 移除。"
+            preferredStyle:UIAlertControllerStyleActionSheet];
+        [a addAction:[UIAlertAction actionWithTitle:@"重载" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+            NSDictionary *r = RYDylibReload(name);
+            [self alert:[NSString stringWithFormat:@"%@\n%@", [r[@"ok"] boolValue] ? @"✅ 重载成功" : @"❌ 重载失败", r[@"error"] ?: @""]];
+            [self refreshRM];
+        }]];
+        if (!bundled)
+            [a addAction:[UIAlertAction actionWithTitle:@"移除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *_) {
+                NSDictionary *r = RYDylibRemove(name);
+                [self alert:[NSString stringWithFormat:@"%@\n%@", [r[@"ok"] boolValue] ? @"已移除" : @"移除失败", r[@"error"] ?: @""]];
+                [self refreshRM];
+            }]];
         [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
         if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) { a.popoverPresentationController.sourceView = _table; a.popoverPresentationController.sourceRect = CGRectMake(p.x, p.y, 1, 1); }
         [self presentViewController:a animated:YES completion:nil];
@@ -5247,6 +5403,7 @@ UIViewController *RYMakeLegacyConsoleVC(void) {
 @implementation AppDelegate
 - (BOOL)application:(UIApplication *)application didFinishLaunchingWithOptions:(NSDictionary *)opts {
     RYInstallCrashLogger();          // 第一件事：装崩溃捕获（后面任何崩溃都留证据）
+    RYDylibLoadBundledIfNeeded();    // V2.5.0：装载内置锚点 RyConsole标准-1.0（不可禁用/删除/修改）
 
     // 清掉"上次进程被强杀"残留的灵动岛：强杀不会给我们任何回调，只能在下次启动补刀
     int32_t swept = ryLiveActivitySweep();
