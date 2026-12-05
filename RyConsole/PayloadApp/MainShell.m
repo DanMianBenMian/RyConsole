@@ -970,24 +970,6 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     }
 }
 
-// 沿 responder chain 找宿主 nav / tabBarController（RYSettingsPane 嵌在 RYPaneHostVC 里）
-- (UINavigationController *)ry_settingsNav {
-    UIResponder *r = self.nextResponder;
-    while (r) {
-        if ([r isKindOfClass:[UINavigationController class]]) return (UINavigationController *)r;
-        r = r.nextResponder;
-    }
-    return nil;
-}
-- (UITabBarController *)ry_tabBar {
-    UIResponder *r = self.nextResponder;
-    while (r) {
-        if ([r isKindOfClass:[UITabBarController class]]) return (UITabBarController *)r;
-        r = r.nextResponder;
-    }
-    return nil;
-}
-
 - (void)openPane:(UIButton *)sender {
     RYSubPaneVC *vc = [RYSubPaneVC new];
     vc.paneKey = @{@9501:@"common", @9502:@"cert", @9503:@"maint", @9504:@"about"}[@(sender.tag)];
@@ -998,24 +980,7 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     else if ([vc.paneKey isEqualToString:@"maint"]) [self buildMaintPane:vc];
     else [self buildAboutPane:vc];
 
-    // iPad 侧栏模式（UITabBarControllerModeTabSidebar）：保留侧栏，仅在右侧详情区 push
-    BOOL sidebar = NO;
-    if (@available(iOS 18.0, *)) {
-        if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) {
-            UITabBarController *tbc = [self ry_tabBar];
-            sidebar = (tbc && tbc.mode == UITabBarControllerModeTabSidebar);
-        }
-    }
-    if (sidebar) {
-        UINavigationController *hostNav = [self ry_settingsNav];
-        if (hostNav) {
-            hostNav.navigationBarHidden = NO;
-            hostNav.navigationBar.barStyle = UIBarStyleBlack;
-            [hostNav pushViewController:vc animated:YES];
-            return;
-        }
-    }
-    // iPhone / iPad 非侧栏：整页切换（fullScreen，盖住 tab bar）
+    // 完整页面覆盖（不留任何栏：iPhone tab bar / iPad 侧栏都被盖住）——统一 fullScreen，最稳
     UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
     nav.modalPresentationStyle = UIModalPresentationFullScreen;
     nav.navigationBar.barStyle = UIBarStyleBlack;
@@ -1387,12 +1352,8 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     autorunVC.tabBarItem = [[UITabBarItem alloc] initWithTitle:@"Autorun"
                                                          image:[UIImage systemImageNamed:@"antenna.radiowaves.left.and.right"] tag:1];
 
-    RYPaneHostVC *settingsHost = [[RYPaneHostVC alloc] init];
-    settingsHost.paneBuilder = ^UIView *{ return weakSelf.settingsPane; };
-    // V2.5.5：设置 tab 包 UINavigationController —— 二级页 push 切换。
-    //   iPhone：tab 内整页 push；iPad：边栏保留，仅右侧详情区 push。
-    UINavigationController *settingsVC = [[UINavigationController alloc] initWithRootViewController:settingsHost];
-    settingsVC.navigationBarHidden = YES;   // 主设置页不显示导航栏，保持原外观
+    RYPaneHostVC *settingsVC = [[RYPaneHostVC alloc] init];
+    settingsVC.paneBuilder = ^UIView *{ return weakSelf.settingsPane; };
     settingsVC.tabBarItem = [[UITabBarItem alloc] initWithTitle:@"设置"
                                                           image:[UIImage systemImageNamed:@"gearshape"] tag:2];
 
