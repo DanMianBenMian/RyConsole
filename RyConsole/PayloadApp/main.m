@@ -3503,6 +3503,14 @@ ctx[@"runCommand"]=^NSString*(NSString *cmd){
             ctx[@"canOpenURL"]=^(NSString *scheme){ return canOpenURLStr(scheme); };
             ctx[@"openURL"]=^(NSString *url){ return openURLStr(url); };
             ctx[@"installIPA"]=^(NSString *url){ return installIPANative(url); };
+            // V2.6.1：资源包命令（半自动化：脚本可自管理资源包）
+            RYResourcePackManager *rpm = [RYResourcePackManager shared];
+            ctx[@"packList"]   = ^NSArray *{ return [rpm cmdPackList]; };
+            ctx[@"packInfo"]   = ^(NSString *k){ return [rpm cmdPackInfo:k]; };
+            ctx[@"packSet"]    = ^(NSString *k, NSNumber *en){ return [rpm cmdPackSet:k enabled:[en boolValue]]; };
+            ctx[@"packRemove"] = ^(NSString *k){ return [rpm cmdPackRemove:k]; };
+            ctx[@"packBridge"] = ^(NSString *k, NSString *b, NSNumber *en){ return [rpm cmdPackBridge:k bridge:b enabled:[en boolValue]]; };
+            ctx[@"packImport"] = ^(NSString *p){ return [rpm cmdPackImport:p]; };
             // 远程连接（V2.4.24）：iPad 主动出站连 RyConsoleServer
             ctx[@"remoteConnect"]    = ^(NSString *baseURL, NSString *token){ return rmtStart(baseURL, token); };
             ctx[@"remoteDisconnect"] = ^NSString*(void){ return rmtStop(); };
