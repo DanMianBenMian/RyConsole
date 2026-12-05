@@ -26,6 +26,9 @@ NSDictionary *RYDylibRemove(NSString *name);
 void RYDylibRegisterIntoContext(JSContext *ctx);
 // 证书是否已配齐（p12 + 密码 + prov 路径均非空且文件存在）
 BOOL RYDylibHasCertificate(void);
+// 配置 / 清除证书（路径会拷入 Documents/Certs）
+NSDictionary *RYDylibConfigureCert(NSString *p12Path, NSString *password, NSString *provPath);
+NSDictionary *RYDylibClearCert(void);
 // App 启动/首次使用时装载内置标准库（幂等）
 void RYDylibLoadBundledIfNeeded(void);
 
