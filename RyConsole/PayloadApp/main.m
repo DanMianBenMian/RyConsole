@@ -4764,7 +4764,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         RYResourcePackDetailVC *d = [RYResourcePackDetailVC new];
         d.packKey = p.key;
         UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:d];
-        nav.modalPresentationStyle = UIModalPresentationFullScreen;
+        nav.modalPresentationStyle = UIModalPresentationPageSheet;   // 浮窗，不是整页
         [self presentViewController:nav animated:YES completion:nil];
     }
 }
