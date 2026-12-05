@@ -3457,6 +3457,21 @@ ctx[@"runCommand"]=^NSString*(NSString *cmd){
                 NSError *e; BOOL ok=[content writeToFile:docPath(path) atomically:YES encoding:NSUTF8StringEncoding error:&e];
                 return ok?@"ok":[NSString stringWithFormat:@"[writeFile error] %@",e.localizedDescription];
             };
+            // V2.5.3：base64 → 二进制文件（dylib/IPA 等二进制热推到设备，绕过 writeFile 仅文本的坑）
+            ctx[@"fileWriteB64"]=^NSDictionary*(NSString *path, NSString *b64){
+                if (![path isKindOfClass:[NSString class]] || path.length==0)
+                    return @{@"ok":@NO, @"error":@"path required"};
+                if (![b64 isKindOfClass:[NSString class]] || b64.length==0)
+                    return @{@"ok":@NO, @"error":@"b64 required"};
+                NSData *data=[[NSData alloc] initWithBase64EncodedString:b64 options:NSDataBase64DecodingIgnoreUnknownCharacters];
+                if (!data || data.length==0) return @{@"ok":@NO, @"error":@"base64 decode failed"};
+                NSString *full=docPath(path);
+                [[NSFileManager defaultManager] createDirectoryAtPath:[full stringByDeletingLastPathComponent]
+                                          withIntermediateDirectories:YES attributes:nil error:nil];
+                NSError *e=nil; BOOL ok=[data writeToFile:full options:NSDataWritingAtomic error:&e];
+                return ok ? @{@"ok":@YES, @"path":path, @"bytes":@(data.length)}
+                          : @{@"ok":@NO, @"error":(e.localizedDescription ?: @"write failed")};
+            };
             ctx[@"listDir"]=^NSString*(NSString *path){
                 NSError *e; NSArray *f=[[NSFileManager defaultManager] contentsOfDirectoryAtPath:docPath(path) error:&e];
                 return f?[f componentsJoinedByString:@"\n"]:[NSString stringWithFormat:@"[listDir error] %@",e.localizedDescription];
@@ -3770,7 +3785,9 @@ ctx[@"runCommand"]=^NSString*(NSString *cmd){
             ctx[@"dylibList"]   = ^{ return RYDylibList(); };
             ctx[@"dylibRemove"] = ^(NSString *name){ return RYDylibRemove(name); };
             ctx[@"dylibCert"]   = ^(NSString *p12, NSString *pass, NSString *prov){
-                if (!p12) return RYDylibHasCertificate() ? @{@"ok":@YES,@"configured":@YES} : @{@"ok":@YES,@"configured":@NO};
+                // JSC 把无参/undefined/null 都转成非 nil 的空 NSString，故用 length==0 判无参查询
+                if (p12.length == 0 || prov.length == 0)
+                    return @{@"ok":@YES, @"configured":@(RYDylibHasCertificate())};
                 return RYDylibConfigureCert(p12, pass, prov);
             };
             // 已加载 dylib 的原语注册到本 context（必须在 gate 包装前，dylib 原语同样被点名）
