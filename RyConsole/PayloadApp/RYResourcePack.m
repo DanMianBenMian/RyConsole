@@ -223,14 +223,14 @@ extern char **environ;
 #pragma mark - 官方源（GitHub ResourcePack）
 static NSString * const RYOfficialRepo = @"https://api.github.com/repos/DanMianBenMian/RyConsole/contents/ResourcePack";
 
-- (void)fetchOfficialPacks:(void (^)(NSArray<NSDictionary *> *packs, NSString *error))done {
+- (void)fetchOfficialPacks:(void (^)(NSArray<NSDictionary *> *packs, NSString *error, NSString *versionError))done {
     NSURLSession *s = [NSURLSession sharedSession];
     NSURLRequest *req = [NSURLRequest requestWithURL:[NSURL URLWithString:RYOfficialRepo]
                                         cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
     [[s dataTaskWithRequest:req completionHandler:^(NSData *data, NSURLResponse *resp, NSError *err) {
-        if (err || !data) { dispatch_async(dispatch_get_main_queue(), ^{ done(@[], err.localizedDescription ?: @"网络失败"); }); return; }
+        if (err || !data) { dispatch_async(dispatch_get_main_queue(), ^{ done(@[], err.localizedDescription ?: @"网络失败", nil); }); return; }
         NSArray *j = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
-        if (![j isKindOfClass:[NSArray class]]) { dispatch_async(dispatch_get_main_queue(), ^{ done(@[], @"官方源返回格式错误"); }); return; }
+        if (![j isKindOfClass:[NSArray class]]) { dispatch_async(dispatch_get_main_queue(), ^{ done(@[], @"官方源返回格式错误", nil); }); return; }
         NSMutableArray *packs = [NSMutableArray array];
         for (NSDictionary *item in j) {
             NSString *nm = item[@"name"] ?: @"";
@@ -239,21 +239,32 @@ static NSString * const RYOfficialRepo = @"https://api.github.com/repos/DanMianB
             [packs addObject:[NSMutableDictionary dictionaryWithDictionary:@{
                 @"name":nm, @"key":key, @"download":item[@"download_url"] ?: @"", @"size":item[@"size"] ?: @0}]];
         }
-        // 拉版本清单 versions.json：{ "ryc_safety": "1.0", ... }
-        NSString *vurl = @"https://raw.githubusercontent.com/DanMianBenMian/RyConsole/main/ResourcePack/versions.json";
-        NSURLRequest *vreq = [NSURLRequest requestWithURL:[NSURL URLWithString:vurl]
-                                             cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
+        // 版本清单：走同一个 api.github.com 域（raw.githubusercontent.com 在国内常连不上）
+        // Contents API 响应里带 base64 content，解码即得 versions.json 内容
+        NSString *vurl = @"https://api.github.com/repos/DanMianBenMian/RyConsole/contents/ResourcePack/versions.json";
+        NSMutableURLRequest *vreq = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:vurl]
+                                                           cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
+        [vreq setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+        [vreq setValue:@"RyConsole" forHTTPHeaderField:@"User-Agent"];
         [[s dataTaskWithRequest:vreq completionHandler:^(NSData *vd, NSURLResponse *vr, NSError *ve) {
-            if (vd && !ve) {
-                NSDictionary *versions = [NSJSONSerialization JSONObjectWithData:vd options:0 error:nil];
-                if ([versions isKindOfClass:[NSDictionary class]]) {
-                    for (NSMutableDictionary *p in packs) {
-                        NSString *ver = versions[p[@"key"]];
-                        if (ver) p[@"version"] = ver;
-                    }
-                }
+            NSString *verr = nil;
+            if (ve || !vd) {
+                verr = ve.localizedDescription ?: @"版本清单请求失败";
+            } else {
+                NSDictionary *vj = [NSJSONSerialization JSONObjectWithData:vd options:0 error:nil];
+                NSString *b64 = vj[@"content"];
+                if ([b64 isKindOfClass:[NSString class]]) {
+                    NSData *jd = [[NSData alloc] initWithBase64EncodedString:b64 options:NSDataBase64DecodingIgnoreUnknownCharacters];
+                    NSDictionary *versions = [NSJSONSerialization JSONObjectWithData:jd options:0 error:nil];
+                    if ([versions isKindOfClass:[NSDictionary class]]) {
+                        for (NSMutableDictionary *p in packs) {
+                            NSString *ver = versions[p[@"key"]];
+                            if (ver) p[@"version"] = ver;
+                        }
+                    } else verr = @"版本清单格式错误";
+                } else verr = @"版本清单无 content 字段";
             }
-            dispatch_async(dispatch_get_main_queue(), ^{ done(packs, nil); });
+            dispatch_async(dispatch_get_main_queue(), ^{ done(packs, nil, verr); });
         }] resume];
     }] resume];
 }
