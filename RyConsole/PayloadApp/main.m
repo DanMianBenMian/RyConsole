@@ -42,6 +42,7 @@
 #import "RYMetaPrimitives.h"      // V2.6.0：系统级元原语
 #import "RYMetaRuntime.h"         // V2.6.0：运行时元原语
 #import "RYResourcePack.h"        // V2.6.0：资源包系统
+#import "RYResourcePackVC.h"      // V2.6.1：资源包 UI
 @import UniformTypeIdentifiers;   // V2.5.0：dylib 文件选择器
 // iOS SDK 不提供 IOSurface 的 umbrella 头(IOSurface.h 是 macOS 布局)，
 // 这里自前向声明用到的 C API；符号仍由 IOSurface.framework 链接时提供(project.yml 已 -framework IOSurface)。
@@ -4669,7 +4670,9 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         [_table.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:0],
     ]];
     [self refreshRM];
+    [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onRunScriptNote:) name:@"RYRunScriptSource" object:nil];
 }
+- (void)onRunScriptNote:(NSNotification *)note { RunCode(self, note.object); }
 - (void)refreshRM {
     NSString *dd = docsDir();
     NSArray *df = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:dd error:nil] ?: @[];
@@ -4679,7 +4682,8 @@ static NSString *RYAutorunRunCapture(NSString *code) {
     NSMutableArray *br = [NSMutableArray array]; NSMutableSet *seen = [NSMutableSet set];
     NSArray *docsB = [df filteredArrayUsingPredicate:[NSPredicate predicateWithFormat:@"SELF BEGINSWITH 'bridge_' AND SELF ENDSWITH '.js'"]];
     for (NSString *f in docsB) { [br addObject:f]; [seen addObject:f]; }
-    for (NSString *f in bundledScripts()) { if ([f hasPrefix:@"bridge_"] && [f hasSuffix:@".js"] && ![seen containsObject:f]) { [br addObject:f]; [seen addObject:f]; } }
+    // V2.6.1：取消内置桥概念——桥段只显示资源包管理的桥（由资源包面板查看）
+    (void)seen;
     _bridges = br;
     _packs = [[RYResourcePackManager shared] allPacks];   // V2.6.0
     [_table reloadData];
@@ -4690,21 +4694,18 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:e]; nav.modalPresentationStyle = UIModalPresentationFormSheet; [self presentViewController:nav animated:YES completion:nil]; }
     else if (_seg.selectedSegmentIndex == 1) { EditorVC *e = [[EditorVC alloc] init]; e.hostVC = self; e.isBridge = YES; e.isEdit = NO;
         UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:e]; nav.modalPresentationStyle = UIModalPresentationFormSheet; [self presentViewController:nav animated:YES completion:nil]; }
-    else if (_seg.selectedSegmentIndex == 2) {   // V2.6.0：导入 .rct 资源包
-        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"导入资源包"
-            message:@"选择 .rct 文件（本质是 zip）。包内需含 system.json + bridge/ + script/ 目录。"
-            preferredStyle:UIAlertControllerStyleAlert];
-        [a addAction:[UIAlertAction actionWithTitle:@"选择 .rct 文件" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+    else if (_seg.selectedSegmentIndex == 2) {   // V2.6.1：添加资源包（官方源 / 导入.rct）
+        __weak typeof(self) ws = self;
+        RYPresentAddPackPicker(self, ^{
             UIDocumentPickerViewController *picker = [[UIDocumentPickerViewController alloc]
                 initForOpeningContentTypes:@[[UTType typeWithIdentifier:@"public.archive"] ?: [UTType typeWithIdentifier:@"public.data"]]
                 asCopy:YES];
-            picker.delegate = self;
+            picker.delegate = ws;
             picker.allowsMultipleSelection = NO;
             picker.modalPresentationStyle = UIModalPresentationFormSheet;
-            [self presentViewController:picker animated:YES completion:nil];
-        }]];
-        [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-        [self presentViewController:a animated:YES completion:nil];
+            [ws presentViewController:picker animated:YES completion:nil];
+        });
+        return;
     }
 }
 // V2.6.0：资源包导入回调
@@ -4758,38 +4759,13 @@ static NSString *RYAutorunRunCapture(NSString *code) {
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
     [tv deselectRowAtIndexPath:ip animated:YES];
     if (_seg.selectedSegmentIndex == 0) RunCode(self, loadScriptByName(_scripts[ip.row]));
-    else if (_seg.selectedSegmentIndex == 2) {   // V2.6.0 资源包详情（渐进式披露）
+    else if (_seg.selectedSegmentIndex == 2) {   // V2.6.1：资源包详情面板
         RYResourcePackInfo *p = _packs[ip.row];
-        UIAlertController *a = [UIAlertController alertControllerWithTitle:p.name
-            message:[NSString stringWithFormat:@"%@\n%@\n版本: %@ · %@\n桥: %lu · 脚本: %lu\n状态: %@",
-                     p.desc ?: @"(无简介)", p.builtin ? @"内置资源包（可禁用/删除）" : @"用户资源包",
-                     p.version ?: @"?", p.key, (unsigned long)p.bridges.count, (unsigned long)p.scripts.count,
-                     p.enabled ? @"启用" : @"禁用"]
-            preferredStyle:UIAlertControllerStyleAlert];
-        [a addAction:[UIAlertAction actionWithTitle:p.enabled ? @"禁用此包" : @"启用此包" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
-            [[RYResourcePackManager shared] setPack:p.key enabled:!p.enabled];
-            [self refreshRM];
-        }]];
-        // 桥列表：每个桥一行 action，标题带启用/禁用状态
-        for (NSString *bridge in p.bridges) {
-            BOOL ben = [p.bridgeStates[bridge] boolValue];
-            [a addAction:[UIAlertAction actionWithTitle:[NSString stringWithFormat:@"%@ 桥: %@", ben ? @"禁用" : @"启用", bridge]
-                style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
-                [[RYResourcePackManager shared] setBridge:bridge enabled:!ben inPack:p.key];
-                [self refreshRM];
-            }]];
-        }
-        [a addAction:[UIAlertAction actionWithTitle:@"打开文件 App（资源包目录）" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
-            NSString *dir = [[RYResourcePackManager shared] rootDir];
-            NSURL *u = [NSURL fileURLWithPath:dir isDirectory:YES];
-            [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
-        }]];
-        [a addAction:[UIAlertAction actionWithTitle:@"删除此包" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *_) {
-            [[RYResourcePackManager shared] deletePack:p.key];
-            [self refreshRM];
-        }]];
-        [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-        [self presentViewController:a animated:YES completion:nil];
+        RYResourcePackDetailVC *d = [RYResourcePackDetailVC new];
+        d.packKey = p.key;
+        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:d];
+        nav.modalPresentationStyle = UIModalPresentationFullScreen;
+        [self presentViewController:nav animated:YES completion:nil];
     }
 }
 - (void)toggleBridge:(UISwitch *)sw {
@@ -4830,19 +4806,8 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
         if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) { a.popoverPresentationController.sourceView = _table; a.popoverPresentationController.sourceRect = CGRectMake(p.x, p.y, 1, 1); }
         [self presentViewController:a animated:YES completion:nil];
-    } else if (_seg.selectedSegmentIndex == 2) {   // V2.6.0 资源包长按：快捷禁用/删除
-        RYResourcePackInfo *pack = _packs[ip.row];
-        UIAlertController *a = [UIAlertController alertControllerWithTitle:pack.name
-            message:@"快捷操作（详情请点按单元格）" preferredStyle:UIAlertControllerStyleActionSheet];
-        [a addAction:[UIAlertAction actionWithTitle:pack.enabled ? @"禁用" : @"启用" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
-            [[RYResourcePackManager shared] setPack:pack.key enabled:!pack.enabled]; [self refreshRM];
-        }]];
-        [a addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *_) {
-            [[RYResourcePackManager shared] deletePack:pack.key]; [self refreshRM];
-        }]];
-        [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
-        if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) { a.popoverPresentationController.sourceView = _table; a.popoverPresentationController.sourceRect = CGRectMake(p.x, p.y, 1, 1); }
-        [self presentViewController:a animated:YES completion:nil];
+    } else if (_seg.selectedSegmentIndex == 2) {
+        // V2.6.1：资源包操作统一走点击详情面板
     }
 }
 // 修补模块已移除（V2.2）：引擎/桥逻辑统一走 require() 动态加载，改底层不再需要内置编辑器。
