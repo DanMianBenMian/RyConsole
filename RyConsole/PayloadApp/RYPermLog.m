@@ -7,6 +7,8 @@
 //
 
 #import "RYPermLog.h"
+#import "RYMetaPrimitives.h"   // V2.6.0：元原语风险表
+#import "RYMetaRuntime.h"
 #import "LiveActivityBridge.h"          // 灵动岛提醒（后台确认用）
 #import <UIKit/UIKit.h>
 #import <mach/mach.h>
@@ -32,7 +34,7 @@ static NSDictionary *RYHighRiskMap(void) {
     static NSDictionary *m = nil;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        m = @{
+        NSMutableDictionary *merged = [NSMutableDictionary dictionaryWithDictionary:@{
             // 进程 / 命令执行
             @"posixSpawn":        @"会真的 fork/exec 一个进程（任意可执行文件路径）",
             @"runCommand":        @"会走 popen 执行 shell 命令，等于把命令行交给 AI",
@@ -54,7 +56,10 @@ static NSDictionary *RYHighRiskMap(void) {
             @"fileDelete":        @"删除文件",
             @"tcpSend":           @"对外发原始 TCP 数据（可能把设备信息带出去）",
             @"xpcSendMsg":        @"向系统服务发 XPC 消息（可能触发服务端行为）"
-        };
+        }];
+        for (NSString *k in RYMetaRiskMap()) if (!merged[k]) merged[k] = @"元原语：能力较强，调用前请确认目标与参数";
+        for (NSString *k in RYRuntimeRiskMap()) if (!merged[k]) merged[k] = @"元原语：可改变运行时行为，调用前请确认";
+        m = merged;
     });
     return m;
 }
@@ -64,7 +69,7 @@ static NSArray *RYManagedNormal(void) {
     static NSArray *a = nil;
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        a = @[@"iokitEnum", @"iokitClose", @"iosurfaceProbe", @"iosurfaceCreate", @"iosurfaceLookup",
+        NSMutableSet *all = [NSMutableSet setWithArray:@[@"iokitEnum", @"iokitClose", @"iosurfaceProbe", @"iosurfaceCreate", @"iosurfaceLookup",
               @"iosurfaceSetValue", @"iosurfaceGetValue", @"iosurfaceGetID", @"iosurfaceRelease",
               @"objPtr", @"objCall", @"objc_getClass", @"sel_registerName", @"objcDesc",
               @"dlopenFW", @"dlsymAddr", @"symResolve", @"machLookUp", @"sandboxCheck",
@@ -75,7 +80,11 @@ static NSArray *RYManagedNormal(void) {
               @"xpcConn", @"xpcClose", @"xpcProbe", @"xpcLookup",
               @"appInfo", @"getPid", @"getEntitlements", @"dumpEntitlements",
               @"sysctlGet", @"sleep", @"hexEncode", @"bytesB64", @"b64Bytes",
-              @"crashGuardStatus", @"crashGuardSet", @"primHelp", @"primErrors", @"primMissing"];
+              @"crashGuardStatus", @"crashGuardSet", @"primHelp", @"primErrors", @"primMissing"]];
+        [all addObjectsFromArray:[RYMetaRiskMap() allKeys]];
+        [all addObjectsFromArray:RYMetaDomainMap().allKeys];
+        [all addObjectsFromArray:RYRuntimeDomainMap().allKeys];
+        a = [[all allObjects] sortedArrayUsingSelector:@selector(compare:)];
     });
     return a;
 }
