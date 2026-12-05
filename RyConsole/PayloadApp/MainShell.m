@@ -849,6 +849,7 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
 @interface RYSubPaneVC : UIViewController
 @property (nonatomic, copy) NSString *paneKey;
 @property (nonatomic, weak) id host;   // RYSettingsPane，供事件回传
+@property (nonatomic, strong) UIView *contentView;   // safeArea 内容容器
 @end
 
 @interface RYSettingsPane : UIView <UITextFieldDelegate>
@@ -862,10 +863,17 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = RY_BG;
+    self.contentView = [[UIView alloc] init];
+    [self.view addSubview:self.contentView];
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
         initWithImage:[UIImage systemImageNamed:@"chevron.left"]
         style:UIBarButtonItemStylePlain target:self action:@selector(back)];
     self.navigationItem.leftBarButtonItem.tintColor = RY_ACCENT;
+}
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    UIEdgeInsets sa = self.view.safeAreaInsets;
+    self.contentView.frame = UIEdgeInsetsInsetRect(self.view.bounds, sa);
 }
 // push 场景：pop + 恢复主设置页隐藏 nav bar；present 场景：dismiss
 - (void)back {
@@ -986,7 +994,7 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
 // ---------- 二级页：通用（端口/超时/保存）----------
 - (void)buildCommonPane:(RYSubPaneVC *)vc {
     CGFloat w = vc.view.bounds.size.width;
-    UIView *p = ryPanel(vc.view);
+    UIView *p = ryPanel(vc.contentView);
     p.frame = CGRectMake(20, 20, w - 40, 150);
     UILabel *l1 = ryLabel(@"Autorun 端口", 12.0f, RY_TEXT, NO);
     l1.frame = CGRectMake(14, 14, 180, 20); [p addSubview:l1];
@@ -1015,7 +1023,7 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     UILabel *hint = ryLabel(@"改完点「保存」；端口改动需重启监听生效", 10.5f, RY_MUTED, NO);
     hint.frame = CGRectMake(14, 110, w - 68, 24); [p addSubview:hint];
     UIButton *save = ryButton(@"保存", self, @selector(onSave));
-    save.frame = CGRectMake(20, 186, 100, 34); [vc.view addSubview:save];
+    save.frame = CGRectMake(20, 186, 100, 34); [vc.contentView addSubview:save];
 }
 
 // ---------- 二级页：证书（双态按钮）----------
@@ -1023,22 +1031,22 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
 - (void)buildMaintPane:(RYSubPaneVC *)vc {
     CGFloat w = vc.view.bounds.size.width;
     UIButton *clear = ryButton(@"清空 Autorun 日志", self, @selector(onClearLog));
-    clear.frame = CGRectMake(20, 24, MIN(w - 40, 260), 38); [vc.view addSubview:clear];
+    clear.frame = CGRectMake(20, 24, MIN(w - 40, 260), 38); [vc.contentView addSubview:clear];
     UIButton *legacy = ryButton(@"经典界面（旧版控制台）", self, @selector(onLegacy));
-    legacy.frame = CGRectMake(20, 72, MIN(w - 40, 260), 38); [vc.view addSubview:legacy];
+    legacy.frame = CGRectMake(20, 72, MIN(w - 40, 260), 38); [vc.contentView addSubview:legacy];
 }
 
 // ---------- 二级页：关于 ----------
 - (void)buildAboutPane:(RYSubPaneVC *)vc {
     CGFloat w = vc.view.bounds.size.width;
     UIButton *disc = ryButton(@"免责声明 / 使用条款", self, @selector(onDisclaimer));
-    disc.frame = CGRectMake(20, 24, MIN(w - 40, 240), 38); [vc.view addSubview:disc];
+    disc.frame = CGRectMake(20, 24, MIN(w - 40, 240), 38); [vc.contentView addSubview:disc];
     UILabel *about = ryLabel(@"RyConsole · 个人安全研究工具\n本应用含 AI 生成内容（Ryan / Hy3）\n仅供自有设备研究使用", 11.0f, RY_MUTED, NO);
-    about.numberOfLines = 3; about.frame = CGRectMake(20, 80, w - 40, 60); [vc.view addSubview:about];
+    about.numberOfLines = 3; about.frame = CGRectMake(20, 80, w - 40, 60); [vc.contentView addSubview:about];
     NSString *sv = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
     NSString *bv = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"?";
     UILabel *ver = ryLabel([NSString stringWithFormat:@"v%@ (%@)", sv, bv], 11.0f, RY_MUTED, YES);
-    ver.frame = CGRectMake(20, 148, w - 40, 20); [vc.view addSubview:ver];
+    ver.frame = CGRectMake(20, 148, w - 40, 20); [vc.contentView addSubview:ver];
 }
 
 - (void)onSave {
