@@ -7,7 +7,7 @@
 #import "RYMetaPrimitives.h"
 #import <JavaScriptCore/JavaScriptCore.h>
 #import <mach/mach.h>
-#import <mach/mach_vm.h>
+#import <mach/vm_map.h>
 #import <mach/task_info.h>
 #import <mach/thread_act.h>
 #import <sys/socket.h>
@@ -15,6 +15,8 @@
 #import <sys/xattr.h>
 #import <sys/time.h>
 #import <sys/select.h>
+#import <sys/ioctl.h>
+#import <poll.h>
 #import <netinet/in.h>
 #import <arpa/inet.h>
 #import <netdb.h>
@@ -178,20 +180,20 @@ static NSDictionary *rym_taskForPid(NSNumber *pid) {
                               : rymOK(@{@"port":@(t)});
 }
 static NSDictionary *rym_taskRead(NSNumber *port, NSNumber *addr, NSNumber *len) {
-    mach_vm_address_t data = 0; mach_vm_size_t out = 0;
+    vm_address_t data = 0; vm_size_t out = 0;
     NSUInteger want = MIN([len unsignedIntegerValue], 1<<20);
-    kern_return_t kr = mach_vm_read((mach_port_t)[port unsignedIntValue], [addr unsignedLongLongValue],
-                                    (mach_vm_size_t)want, &data, &out);
+    kern_return_t kr = vm_read((task_t)[port unsignedIntValue], (vm_address_t)[addr unsignedLongLongValue],
+                                (vm_size_t)want, &data, &out);
     if (kr != KERN_SUCCESS || !data) return rymErr([NSString stringWithFormat:@"vm_read kr=0x%x", kr]);
     NSData *d = [NSData dataWithBytes:(void*)(uintptr_t)data length:(NSUInteger)out];
-    mach_vm_deallocate(mach_task_self(), data, out);
+    vm_deallocate(mach_task_self(), data, out);
     return rymOK(@{@"count":@(out), @"b64":[d base64EncodedStringWithOptions:0]});
 }
 static NSDictionary *rym_taskWrite(NSNumber *port, NSNumber *addr, NSString *b64) {
     NSData *d = [[NSData alloc] initWithBase64EncodedString:b64 options:NSDataBase64DecodingIgnoreUnknownCharacters];
     if (!d) return rymErr(@"bad base64");
-    kern_return_t kr = mach_vm_write((mach_port_t)[port unsignedIntValue], [addr unsignedLongLongValue],
-                                     (vm_offset_t)(uintptr_t)d.bytes, (mach_msg_type_number_t)d.length);
+    kern_return_t kr = vm_write((task_t)[port unsignedIntValue], (vm_address_t)[addr unsignedLongLongValue],
+                             (vm_offset_t)(uintptr_t)d.bytes, (mach_msg_type_number_t)d.length);
     return kr != KERN_SUCCESS ? rymErr([NSString stringWithFormat:@"vm_write kr=0x%x", kr]) : rymOK(@{@"written":@(d.length)});
 }
 static NSDictionary *rym_taskInfo(NSNumber *port, NSNumber *flavor) {
