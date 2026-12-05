@@ -11,18 +11,13 @@
 #define RP_MUTED  [UIColor secondaryLabelColor]
 
 #pragma mark - 设置风格行（圆角方形图标 + 标题，参考设置页）
+static NSString * const RYPacksChangedNotification = @"RYPacksChangedNotification";
+
 static UITableViewCell *rpMenuCell(UITableView *tv, NSString *title, NSString *icon, UIColor *tint) {
     UITableViewCell *c = [tv dequeueReusableCellWithIdentifier:@"menu"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"menu"];
-    UIImageView *iv = [c viewWithTag:901];
-    if (!iv) {
-        iv = [[UIImageView alloc] initWithFrame:CGRectMake(0, 0, 29, 29)];
-        iv.tag = 901; iv.layer.cornerRadius = 7; iv.contentMode = UIViewContentModeCenter;
-        iv.clipsToBounds = YES;
-        [c.contentView addSubview:iv];
-    }
-    iv.image = [[UIImage systemImageNamed:icon] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
-    iv.tintColor = tint;
-    iv.backgroundColor = [tint colorWithAlphaComponent:0.15];
+    UIImage *img = [[UIImage systemImageNamed:icon] imageWithRenderingMode:UIImageRenderingModeAlwaysTemplate];
+    c.imageView.image = img;
+    c.imageView.tintColor = tint;
     c.textLabel.text = title;
     c.textLabel.font = [UIFont systemFontOfSize:15];
     c.textLabel.textColor = RP_TEXT;
@@ -99,6 +94,7 @@ void RYPresentAddPackPicker(UIViewController *viewer, void (^onImport)(void)) {
     [[RYResourcePackManager shared] setBridge:n enabled:sw.on inPack:self.packKey];
     self.pack = [[RYResourcePackManager shared] packForKey:self.packKey];
     [self.tv reloadData];
+    [[NSNotificationCenter defaultCenter] postNotificationName:RYPacksChangedNotification object:nil];
 }
 @end
 
@@ -122,11 +118,10 @@ void RYPresentAddPackPicker(UIViewController *viewer, void (^onImport)(void)) {
 }
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
 
-- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 4; }
+- (NSInteger)numberOfSectionsInTableView:(UITableView *)tv { return 3; }
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
     if (s == 0) return 1;
     if (s == 1) return 3;
-    if (s == 2) return 1;
     return 1;
 }
 - (NSString *)tableView:(UITableView *)tv titleForHeaderInSection:(NSInteger)s {
@@ -153,7 +148,6 @@ void RYPresentAddPackPicker(UIViewController *viewer, void (^onImport)(void)) {
         if (ip.row == 1) return rpMenuCell(tv, [NSString stringWithFormat:@"桥（%lu）", (unsigned long)self.pack.bridges.count], @"doc.text.fill", [UIColor systemBlueColor]);
         return rpMenuCell(tv, [NSString stringWithFormat:@"脚本（%lu）", (unsigned long)self.pack.scripts.count], @"chevron.left.forwardslash.chevron.right", [UIColor systemIndigoColor]);
     }
-    if (ip.section == 2) return rpMenuCell(tv, @"在文件 App 中打开目录", @"folder", [UIColor systemOrangeColor]);
     UITableViewCell *c = [tv dequeueReusableCellWithIdentifier:@"del"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleDefault reuseIdentifier:@"del"];
     c.textLabel.text = @"删除此包"; c.textLabel.textColor = [UIColor systemRedColor]; c.accessoryType = UITableViewCellAccessoryNone;
     return c;
@@ -164,26 +158,20 @@ void RYPresentAddPackPicker(UIViewController *viewer, void (^onImport)(void)) {
         RYPackListVC *l = [RYPackListVC new]; l.packKey = self.packKey; l.mode = (ip.row == 1) ? 1 : 2;
         [self.navigationController pushViewController:l animated:YES];   // 系统返回箭头
     } else if (ip.section == 2) {
-        [self openFiles];
-    } else if (ip.section == 3) {
         [self deletePack];
     }
 }
 - (void)togglePack:(UISwitch *)sw {
     [[RYResourcePackManager shared] setPack:self.packKey enabled:sw.on];
     self.pack = [[RYResourcePackManager shared] packForKey:self.packKey];
-}
-- (void)openFiles {
-    NSString *dir = [[[RYResourcePackManager shared] rootDir] stringByAppendingPathComponent:self.packKey];
-    NSURL *u = [NSURL fileURLWithPath:dir isDirectory:YES];
-    if ([[UIApplication sharedApplication] canOpenURL:u])
-        [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+    [[NSNotificationCenter defaultCenter] postNotificationName:RYPacksChangedNotification object:nil];
 }
 - (void)deletePack {
     UIAlertController *a = [UIAlertController alertControllerWithTitle:@"删除资源包"
         message:[NSString stringWithFormat:@"确认删除「%@」？", self.pack.name] preferredStyle:UIAlertControllerStyleAlert];
     [a addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *_) {
         [[RYResourcePackManager shared] deletePack:self.packKey];
+        [[NSNotificationCenter defaultCenter] postNotificationName:RYPacksChangedNotification object:nil];
         [self close];
     }]];
     [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
@@ -237,17 +225,20 @@ static BOOL rpVersionOlder(NSString *a, NSString *b) {
 @interface RYOfficialPacksVC () <UITableViewDataSource, UITableViewDelegate, NSURLSessionDownloadDelegate>
 @property (nonatomic, strong) NSArray<NSDictionary *> *remote;
 @property (nonatomic, strong) UITableView *tv;
-@property (nonatomic, strong) NSURLSessionDownloadTask *task;
-@property (nonatomic, strong) RPRingButton *ring;
-@property (nonatomic, assign) BOOL downloading;
-@property (nonatomic, strong) NSIndexPath *downloadingIP;
-@property (nonatomic, copy) NSString *pendingName;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSURLSessionDownloadTask *> *tasks;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSURLSession *> *sessions;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, RPRingButton *> *rings;
+@property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *names;   // key -> rct name
 @end
 @implementation RYOfficialPacksVC
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor systemBackgroundColor];
     self.title = @"官方资源包";
+    self.tasks = [NSMutableDictionary dictionary];
+    self.sessions = [NSMutableDictionary dictionary];
+    self.rings = [NSMutableDictionary dictionary];
+    self.names = [NSMutableDictionary dictionary];
     self.tv = [[UITableView alloc] initWithFrame:self.view.bounds style:UITableViewStyleInsetGrouped];
     self.tv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.tv.dataSource = self; self.tv.delegate = self;
@@ -262,7 +253,7 @@ static BOOL rpVersionOlder(NSString *a, NSString *b) {
         self.remote = packs; [self.tv reloadData];
     }];
 }
-- (void)viewWillDisappear:(BOOL)animated { [super viewWillDisappear:animated]; if (self.downloading) [self.task cancel]; }
+- (void)viewWillDisappear:(BOOL)animated { [super viewWillDisappear:animated]; for (NSURLSessionDownloadTask *t in self.tasks.allValues) [t cancel]; }
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return self.remote.count ?: 1; }
 // 椭圆形按钮：白字 + 状态底色
 - (UIButton *)pillButton:(NSString *)title color:(UIColor *)color tag:(NSInteger)tag {
@@ -286,11 +277,12 @@ static BOOL rpVersionOlder(NSString *a, NSString *b) {
     c.textLabel.text = key;   // 统一用包标识名，不区分内置/用户
     c.detailTextLabel.text = local ? [NSString stringWithFormat:@"本地 v%@ · 官方 v%@", local.version ?: @"?", ver]
                                    : [NSString stringWithFormat:@"官方 v%@", ver];
-    if (self.downloading && [ip isEqual:self.downloadingIP]) {
-        RPRingButton *ring = [[RPRingButton alloc] initWithFrame:CGRectMake(0, 0, 28, 28)];
-        __weak typeof(self) ws = self;
-        ring.onCancel = ^{ [ws.task cancel]; };
-        self.ring = ring; c.accessoryView = ring;
+    if (self.tasks[key]) {
+        RPRingButton *ring = self.rings[key] ?: [[RPRingButton alloc] initWithFrame:CGRectMake(0, 0, 28, 28)];
+        self.rings[key] = ring;
+        __weak typeof(self) ws = self; __weak NSString *wk = key;
+        ring.onCancel = ^{ [ws.tasks[wk] cancel]; };
+        c.accessoryView = ring;
     } else {
         UIColor *col; NSString *lab;
         if (!local) { col = [UIColor systemGreenColor]; lab = @"安装"; }
@@ -311,37 +303,53 @@ static BOOL rpVersionOlder(NSString *a, NSString *b) {
     }
 }
 - (void)install:(UIButton *)sender {
-    if (self.downloading) return;
     NSDictionary *item = self.remote[sender.tag];
     NSString *url = item[@"download"] ?: @"";
     if (!url.length) return;
-    self.downloading = YES;
-    self.pendingName = item[@"name"] ?: @"资源包";
-    self.downloadingIP = [NSIndexPath indexPathForRow:sender.tag inSection:0];
-    [self.tv reloadRowsAtIndexPaths:@[self.downloadingIP] withRowAnimation:UITableViewRowAnimationAutomatic];
+    NSString *key = [[item[@"name"] ?: @"" stringByDeletingPathExtension] copy];
+    if (self.tasks[key]) return;   // 同包不重复下载（不同包可并发）
+
+    self.names[key] = item[@"name"] ?: key;
+    [self.tasks setObject:[NSNull null] forKey:key];   // 占位，cell 立刻显示环
+    [self.tv reloadData];
 
     NSURLSessionConfiguration *cfg = [NSURLSessionConfiguration defaultSessionConfiguration];
-    NSURLSession *s = [NSURLSession sessionWithConfiguration:cfg delegate:self delegateQueue:[NSOperationQueue mainQueue]];
-    self.task = [s downloadTaskWithRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:url]]];
-    [self.task resume];
+    NSURLSession *sess = [NSURLSession sessionWithConfiguration:cfg delegate:self delegateQueue:[NSOperationQueue mainQueue]];
+    self.sessions[key] = sess;
+    NSURLSessionDownloadTask *t = [sess downloadTaskWithRequest:[NSURLRequest requestWithURL:[NSURL URLWithString:url]]];
+    self.tasks[key] = t;
+    [t resume];
+}
+
+- (NSString *)keyForTask:(NSURLSessionTask *)t session:(NSURLSession *)s {
+    for (NSString *k in self.tasks.allKeys) if (self.tasks[k] == t || self.sessions[k] == s) return k;
+    return nil;
 }
 - (void)URLSession:(NSURLSession *)s downloadTask:(NSURLSessionDownloadTask *)t didWriteData:(int64_t)bw totalBytesWritten:(int64_t)tw totalBytesExpectedToWrite:(int64_t)te {
-    if (te > 0) [self.ring setProgressValue:(CGFloat)tw/(CGFloat)te];
+    NSString *k = [self keyForTask:t session:s];
+    if (k && te > 0) [self.rings[k] setProgressValue:(CGFloat)tw/(CGFloat)te];
 }
 - (void)URLSession:(NSURLSession *)s downloadTask:(NSURLSessionDownloadTask *)t didFinishDownloadingToURL:(NSURL *)loc {
+    NSString *k = [self keyForTask:t session:s];
+    if (!k) return;
     NSData *data = [NSData dataWithContentsOfURL:loc];
     if (!data) return;
-    NSDictionary *res = [[RYResourcePackManager shared] installOfficialPack:self.pendingName data:data];
+    NSDictionary *res = [[RYResourcePackManager shared] installOfficialPack:self.names[k] data:data];
     BOOL ok = [res[@"ok"] boolValue];
     NSString *title = ok ? @"安装成功" : @"安装失败";
     NSString *msg = ok ? [NSString stringWithFormat:@"%@ v%@", res[@"name"], res[@"version"]] : (res[@"error"] ?: @"");
+    if (ok) [[NSNotificationCenter defaultCenter] postNotificationName:RYPacksChangedNotification object:nil];
     dispatch_async(dispatch_get_main_queue(), ^{ [self alert:title msg:msg]; });
 }
 - (void)URLSession:(NSURLSession *)s task:(NSURLSessionTask *)t didCompleteWithError:(NSError *)e {
     [s finishTasksAndInvalidate];
-    NSIndexPath *ip = self.downloadingIP;
-    self.downloading = NO; self.task = nil; self.ring = nil; self.downloadingIP = nil;
-    if (ip) [self.tv reloadRowsAtIndexPaths:@[ip] withRowAnimation:UITableViewRowAnimationAutomatic];
+    NSString *k = [self keyForTask:t session:s];
+    if (k) {
+        [self.tasks removeObjectForKey:k]; [self.sessions removeObjectForKey:k];
+        [self.rings removeObjectForKey:k]; [self.names removeObjectForKey:k];
+        [self.tv reloadData];
+
+    }
     if (e && e.code != NSURLErrorCancelled) [self alert:@"下载失败" msg:e.localizedDescription ?: @""];
 }
 - (void)alert:(NSString *)title msg:(NSString *)msg {
