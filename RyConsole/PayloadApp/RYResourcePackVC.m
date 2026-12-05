@@ -229,6 +229,7 @@ static BOOL rpVersionOlder(NSString *a, NSString *b) {
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSURLSession *> *sessions;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, RPRingButton *> *rings;
 @property (nonatomic, strong) NSMutableDictionary<NSString *, NSString *> *names;   // key -> rct name
+@property (nonatomic, copy) NSString *versionError;
 @end
 @implementation RYOfficialPacksVC
 - (void)viewDidLoad {
@@ -243,14 +244,23 @@ static BOOL rpVersionOlder(NSString *a, NSString *b) {
     self.tv.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
     self.tv.dataSource = self; self.tv.delegate = self;
     [self.view addSubview:self.tv];
-    [[RYResourcePackManager shared] fetchOfficialPacks:^(NSArray *packs, NSString *error) {
+    [[RYResourcePackManager shared] fetchOfficialPacks:^(NSArray *packs, NSString *error, NSString *versionError) {
         if (error) {
             UIAlertController *a = [UIAlertController alertControllerWithTitle:@"获取失败" message:error preferredStyle:UIAlertControllerStyleAlert];
             [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
             [self presentViewController:a animated:YES completion:nil];
             return;
         }
-        self.remote = packs; [self.tv reloadData];
+        self.remote = packs;
+        self.versionError = versionError;
+        [self.tv reloadData];
+        if (versionError) {
+            UIAlertController *a = [UIAlertController alertControllerWithTitle:@"版本清单不可用"
+                message:[NSString stringWithFormat:@"%@\n包列表正常，但版本可能显示不准确。", versionError]
+                preferredStyle:UIAlertControllerStyleAlert];
+            [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+            [self presentViewController:a animated:YES completion:nil];
+        }
     }];
 }
 - (void)viewWillDisappear:(BOOL)animated { [super viewWillDisappear:animated]; for (NSURLSessionDownloadTask *t in self.tasks.allValues) [t cancel]; }
@@ -273,10 +283,15 @@ static BOOL rpVersionOlder(NSString *a, NSString *b) {
     NSDictionary *item = self.remote[ip.row];
     NSString *key = [[item[@"name"] ?: @"" stringByDeletingPathExtension] copy];
     RYResourcePackInfo *local = [[RYResourcePackManager shared] packForKey:key];
-    NSString *ver = item[@"version"] ?: @"?";
+    NSString *ver = item[@"version"];
     c.textLabel.text = key;   // 统一用包标识名，不区分内置/用户
-    c.detailTextLabel.text = local ? [NSString stringWithFormat:@"本地 v%@ · 官方 v%@", local.version ?: @"?", ver]
-                                   : [NSString stringWithFormat:@"官方 v%@", ver];
+    if (self.versionError) {
+        c.detailTextLabel.text = @"官方版本未知（清单不可用）";
+    } else if (local) {
+        c.detailTextLabel.text = [NSString stringWithFormat:@"本地 v%@ · 官方 v%@", local.version ?: @"?", ver ?: @"?"];
+    } else {
+        c.detailTextLabel.text = [NSString stringWithFormat:@"官方 v%@", ver ?: @"?"];
+    }
     if (self.tasks[key]) {
         RPRingButton *ring = self.rings[key] ?: [[RPRingButton alloc] initWithFrame:CGRectMake(0, 0, 28, 28)];
         self.rings[key] = ring;
