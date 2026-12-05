@@ -1014,6 +1014,28 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
 }
 
 // ---------- 二级页：证书（双态按钮）----------
+// ---------- 二级页：维护 ----------
+- (void)buildMaintPane:(RYSubPaneVC *)vc {
+    CGFloat w = vc.view.bounds.size.width;
+    UIButton *clear = ryButton(@"清空 Autorun 日志", self, @selector(onClearLog));
+    clear.frame = CGRectMake(20, 24, MIN(w - 40, 260), 38); [vc.view addSubview:clear];
+    UIButton *legacy = ryButton(@"经典界面（旧版控制台）", self, @selector(onLegacy));
+    legacy.frame = CGRectMake(20, 72, MIN(w - 40, 260), 38); [vc.view addSubview:legacy];
+}
+
+// ---------- 二级页：关于 ----------
+- (void)buildAboutPane:(RYSubPaneVC *)vc {
+    CGFloat w = vc.view.bounds.size.width;
+    UIButton *disc = ryButton(@"免责声明 / 使用条款", self, @selector(onDisclaimer));
+    disc.frame = CGRectMake(20, 24, MIN(w - 40, 240), 38); [vc.view addSubview:disc];
+    UILabel *about = ryLabel(@"RyConsole · 个人安全研究工具\n本应用含 AI 生成内容（Ryan / Hy3）\n仅供自有设备研究使用", 11.0f, RY_MUTED, NO);
+    about.numberOfLines = 3; about.frame = CGRectMake(20, 80, w - 40, 60); [vc.view addSubview:about];
+    NSString *sv = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
+    NSString *bv = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"?";
+    UILabel *ver = ryLabel([NSString stringWithFormat:@"v%@ (%@)", sv, bv], 11.0f, RY_MUTED, YES);
+    ver.frame = CGRectMake(20, 148, w - 40, 20); [vc.view addSubview:ver];
+}
+
 - (void)onSave {
     NSInteger p = [self.portField.text integerValue];
     NSInteger t = [self.timeoutField.text integerValue];
