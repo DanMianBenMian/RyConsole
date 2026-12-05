@@ -4773,6 +4773,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
     NSString *n = _bridges[sw.tag]; setBridgeEnabled(n, sw.on);
     [_table reloadRowsAtIndexPaths:@[[NSIndexPath indexPathForRow:sw.tag inSection:0]] withRowAnimation:UITableViewRowAnimationNone];
 }
+- (void)viewWillAppear:(BOOL)animated { [super viewWillAppear:animated]; [self refreshRM]; }
 - (void)viewDidAppear:(BOOL)animated { [super viewDidAppear:animated]; if (!_lpAdded) { UILongPressGestureRecognizer *lp = [[UILongPressGestureRecognizer alloc] initWithTarget:self action:@selector(onLongPress:)]; lp.minimumPressDuration = 0.5; [_table addGestureRecognizer:lp]; _lpAdded = YES; } }
 - (void)onLongPress:(UILongPressGestureRecognizer *)g {
     if (g.state != UIGestureRecognizerStateBegan) return;
