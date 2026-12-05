@@ -890,19 +890,20 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     b.clipsToBounds = YES;
 
     // 圆角方形图标底（系统设置 App 风格）：29×29、圆角 7、不变形
-    CGFloat box = 29.0f, boxX = 12.0f, boxY = (48.0f - box) / 2.0f;
-    UIView *box = [[UIView alloc] initWithFrame:CGRectMake(boxX, boxY, box, box)];
-    box.backgroundColor = [tint colorWithAlphaComponent:0.20f];
-    box.layer.cornerRadius = 7.0f;
-    box.userInteractionEnabled = NO;
-    // SF Symbol 用固定 pointSize 配置，contentMode=center，绝不拉伸成椭圆
+    CGFloat boxSz = 29.0f, boxX = 12.0f, boxY = (48.0f - boxSz) / 2.0f;
+    UIView *iconBox = [[UIView alloc] initWithFrame:CGRectMake(boxX, boxY, boxSz, boxSz)];
+    iconBox.backgroundColor = [tint colorWithAlphaComponent:0.20f];
+    iconBox.layer.cornerRadius = 7.0f;
+    iconBox.userInteractionEnabled = NO;
+    // SF Symbol 用 imageWithConfiguration + contentMode=center，绝不拉伸成椭圆
     UIImageSymbolConfiguration *sc = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium];
-    UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:icon configuration:sc]];
+    UIImage *sym = [[UIImage systemImageNamed:icon] imageWithConfiguration:sc];
+    UIImageView *iv = [[UIImageView alloc] initWithImage:sym];
     iv.tintColor = tint;
     iv.contentMode = UIViewContentModeCenter;
-    iv.frame = box.bounds;
-    [box addSubview:iv];
-    [b addSubview:box];
+    iv.frame = iconBox.bounds;
+    [iconBox addSubview:iv];
+    [b addSubview:iconBox];
 
     // 标题：左侧避开图标，右侧留出箭头位（右侧 inset 34）
     UILabel *t = ryLabel(title, 13.5f, RY_TEXT, NO);
@@ -925,7 +926,7 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
         [chev.centerYAnchor constraintEqualToAnchor:b.centerYAnchor],
         [chev.widthAnchor constraintEqualToConstant:cw],
         [chev.heightAnchor constraintEqualToConstant:cw],
-        [t.leadingAnchor constraintEqualToAnchor:b.leadingAnchor constant:boxX + box + 12],
+        [t.leadingAnchor constraintEqualToAnchor:b.leadingAnchor constant:boxX + boxSz + 12],
         [t.trailingAnchor constraintEqualToAnchor:chev.leadingAnchor constant:-8],
         [t.centerYAnchor constraintEqualToAnchor:b.centerYAnchor]]];
     [b addTarget:self action:@selector(openPane:) forControlEvents:UIControlEventTouchUpInside];
@@ -1020,7 +1021,7 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     b.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
     b.contentEdgeInsets = UIEdgeInsetsMake(0, 14, 0, 14);
     UIImageSymbolConfiguration *sc = [UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightMedium];
-    UIImageView *iv = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:icon configuration:sc]];
+    UIImageView *iv = [[UIImageView alloc] initWithImage:[[UIImage systemImageNamed:icon] imageWithConfiguration:sc]];
     iv.tintColor = RY_ACCENT; iv.frame = CGRectMake(16, 14, 22, 22);
     iv.contentMode = UIViewContentModeCenter; iv.tag = 9901;   // center 保证不变扁
     [b addSubview:iv];
@@ -1072,14 +1073,14 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
     if (configured) {
         b.backgroundColor = [RY_ACCENT colorWithAlphaComponent:0.16f];
         b.layer.borderColor = RY_ACCENT.CGColor;
-        iv.image = [UIImage systemImageNamed:@"checkmark.circle.fill" configuration:[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightMedium]];
+        iv.image = [[UIImage systemImageNamed:@"checkmark.circle.fill"] imageWithConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightMedium]];
         iv.tintColor = RY_ACCENT;
         t.text = [NSString stringWithFormat:@"%@\n%@", name ?: @"已配置（点按更换）", @"已导入 · 点按更换"];
         t.textColor = RY_TEXT;
     } else {
         b.backgroundColor = RY_PANEL;
         b.layer.borderColor = RY_BORDER.CGColor;
-        iv.image = [UIImage systemImageNamed:@"doc.badge.plus" configuration:[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightMedium]];
+        iv.image = [[UIImage systemImageNamed:@"doc.badge.plus"] imageWithConfiguration:[UIImageSymbolConfiguration configurationWithPointSize:18 weight:UIImageSymbolWeightMedium]];
         iv.tintColor = RY_MUTED;
         t.text = [NSString stringWithFormat:@"%@\n点击导入", name ?: @"未配置"];
         t.textColor = RY_MUTED;
