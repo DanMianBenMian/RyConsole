@@ -29,6 +29,7 @@
 #import <sched.h>
 #import <pthread.h>
 #import <sys/mman.h>
+#import <sys/sysctl.h>
 
 static NSDictionary *rymErr(NSString *what) {
     return @{@"ok":@NO, @"error":what, @"errno":@(errno)};
@@ -240,11 +241,13 @@ static NSDictionary *rym_threadState(NSNumber *port, NSNumber *set, NSString *b6
     return rymOK(@{@"b64":[d base64EncodedStringWithOptions:0], @"pc":rymNum(state.__pc), @"sp":rymNum(state.__sp), @"fp":rymNum(state.__fp)});
 }
 static NSDictionary *rym_portInfo(NSNumber *port) {
-    mach_port_status_t st; mach_msg_type_number_t count = MACH_PORT_STATUS_COUNT;
-    kern_return_t kr = mach_port_get_attributes(mach_task_self(), (mach_port_t)[port unsignedIntValue],
-                                                MACH_PORT_STATUS, (mach_port_info_t)&st, &count);
+    mach_port_t p = (mach_port_t)[port unsignedIntValue];
+    // 用 mach_port_get_attributes 的 MACH_PORT_LIMITS_INFO（成员稳定）
+    mach_port_limits_t lim; mach_msg_type_number_t count = MACH_PORT_LIMITS_INFO_COUNT;
+    kern_return_t kr = mach_port_get_attributes(mach_task_self(), p, MACH_PORT_LIMITS_INFO,
+                                                (mach_port_info_t)&lim, &count);
     if (kr != KERN_SUCCESS) return rymErr([NSString stringWithFormat:@"mach_port_get_attributes kr=0x%x", kr]);
-    return rymOK(@{@"maxqlen":@(st.mps_maxqlength), @"qlen":@(st.mps_qlength), @"refs":@(st.mps_refcount), @"srefs":@(st.mps_srightscount)});
+    return rymOK(@{@"maxqlen":@(lim.mpl_qlimit)});
 }
 static NSDictionary *rym_procInfo(NSNumber *pid) {
     int mib[3] = {CTL_KERN, KERN_PROC, KERN_PROC_PID}; size_t len = sizeof(struct kinfo_proc);
@@ -252,7 +255,7 @@ static NSDictionary *rym_procInfo(NSNumber *pid) {
     if (sysctl(mib, 3, &kp, &len, NULL, 0) != 0 || len == 0) return rymErr(@"sysctl proc failed");
     NSMutableArray *a = [NSMutableArray array];
     for (int i = 0; i < MAXCOMLEN && kp.kp_proc.p_comm[i]; i++) {}
-    return rymOK(@{@"pid":@(kp.kp_proc.p_pid), @"ppid":@(kp.kp_proc.p_ppid), @"uid":@(kp.kp_proc.p_uid),
+    return rymOK(@{@"pid":@(kp.kp_proc.p_pid), @"ppid":@(kp.kp_eproc.e_ppid), @"uid":@(kp.kp_eproc.e_pcred.p_ruid),
                    @"comm":rymStr(kp.kp_proc.p_comm), @"stat":@(kp.kp_proc.p_stat), @"flag":@(kp.kp_proc.p_flag)});
 }
 
