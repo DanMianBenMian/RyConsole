@@ -1,0 +1,389 @@
+//
+//  RYResourcePackVC.m — 资源包详情面板 / 官方源页面 / 添加入口（V2.6.1）
+//
+#import "RYResourcePackVC.h"
+#import "RYResourcePack.h"
+
+#define RP_BG      [UIColor systemBackgroundColor]
+#define RP_PANEL   [UIColor secondarySystemBackgroundColor]
+#define RP_TEXT    [UIColor labelColor]
+#define RP_MUTED   [UIColor secondaryLabelColor]
+#define RP_ACCENT  [UIColor systemBlueColor]
+
+#pragma mark - 通用工具
+static void rpAddCloseButton(UIViewController *vc, SEL action) {
+    UIBarButtonItem *b = [[UIBarButtonItem alloc] initWithTitle:@"关闭" style:UIBarButtonItemStylePlain target:vc action:action];
+    vc.navigationItem.leftBarButtonItem = b;
+}
+
+#pragma mark - 添加资源包入口
+void RYPresentAddPackPicker(UIViewController *viewer, void (^onImport)(void)) {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"添加资源包"
+        message:@"从官方源安装，或导入本地 .rct 文件。" preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"官方源" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+        RYOfficialPacksVC *vc = [RYOfficialPacksVC new];
+        UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+        nav.modalPresentationStyle = UIModalPresentationFullScreen;
+        [viewer presentViewController:nav animated:YES completion:nil];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"导入 .rct" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+        if (onImport) onImport();
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [viewer presentViewController:a animated:YES completion:nil];
+}
+
+#pragma mark - 资源包详情面板
+@interface RYResourcePackDetailVC () <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, strong) RYResourcePackInfo *pack;
+@property (nonatomic, strong) UISwitch *enableSwitch;
+@property (nonatomic, strong) NSArray *items;      // 当前列表（脚本/桥）
+@property (nonatomic, assign) NSInteger mode;      // 0=详情, 1=桥, 2=脚本
+@end
+
+@implementation RYResourcePackDetailVC
+
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = RP_BG;
+    self.title = @"资源包";
+    rpAddCloseButton(self, @selector(close));
+    self.pack = [[RYResourcePackManager shared] packForKey:self.packKey];
+    self.mode = 0;
+    [self buildDetail];
+}
+
+- (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
+
+- (void)buildDetail {
+    for (UIView *v in self.view.subviews) [v removeFromSuperview];
+    self.navigationItem.title = self.pack.name ?: @"资源包";
+    UIScrollView *sv = [[UIScrollView alloc] init];
+    sv.translatesAutoresizingMaskIntoConstraints = NO;
+    [self.view addSubview:sv];
+
+    UIView *content = [[UIView alloc] init];
+    content.translatesAutoresizingMaskIntoConstraints = NO;
+    [sv addSubview:content];
+
+    // 介绍卡
+    UIView *intro = [[UIView alloc] init];
+    intro.translatesAutoresizingMaskIntoConstraints = NO;
+    intro.backgroundColor = RP_PANEL;
+    intro.layer.cornerRadius = 12;
+    [content addSubview:intro];
+    UILabel *name = [[UILabel alloc] init];
+    name.translatesAutoresizingMaskIntoConstraints = NO;
+    name.text = self.pack.name ?: @"?";
+    name.font = [UIFont systemFontOfSize:18 weight:UIFontWeightSemibold];
+    name.textColor = RP_TEXT;
+    [intro addSubview:name];
+    UILabel *desc = [[UILabel alloc] init];
+    desc.translatesAutoresizingMaskIntoConstraints = NO;
+    desc.text = self.pack.desc ?: @"(无简介)";
+    desc.font = [UIFont systemFontOfSize:13];
+    desc.textColor = RP_MUTED;
+    desc.numberOfLines = 0;
+    [intro addSubview:desc];
+    UILabel *meta = [[UILabel alloc] init];
+    meta.translatesAutoresizingMaskIntoConstraints = NO;
+    meta.text = [NSString stringWithFormat:@"%@ · v%@ · %lu 桥 / %lu 脚本",
+                 self.pack.builtin ? @"内置包（可禁用/删除）" : @"用户包", self.pack.version ?: @"?",
+                 (unsigned long)self.pack.bridges.count, (unsigned long)self.pack.scripts.count];
+    meta.font = [UIFont systemFontOfSize:11];
+    meta.textColor = RP_MUTED;
+    [intro addSubview:meta];
+
+    // 启用开关（像桥那样）
+    UILabel *enLbl = [[UILabel alloc] init];
+    enLbl.translatesAutoresizingMaskIntoConstraints = NO;
+    enLbl.text = @"启用此资源包";
+    enLbl.font = [UIFont systemFontOfSize:14];
+    enLbl.textColor = RP_TEXT;
+    [content addSubview:enLbl];
+    self.enableSwitch = [[UISwitch alloc] init];
+    self.enableSwitch.translatesAutoresizingMaskIntoConstraints = NO;
+    self.enableSwitch.on = self.pack.enabled;
+    [self.enableSwitch addTarget:self action:@selector(togglePack:) forControlEvents:UIControlEventValueChanged];
+    [content addSubview:self.enableSwitch];
+
+    // 渐进式披露按钮
+    UIButton *brBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    brBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [brBtn setTitle:[NSString stringWithFormat:@"桥（%lu）›", (unsigned long)self.pack.bridges.count] forState:UIControlStateNormal];
+    brBtn.titleLabel.font = [UIFont systemFontOfSize:15];
+    brBtn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    [brBtn addTarget:self action:@selector(showBridges) forControlEvents:UIControlEventTouchUpInside];
+    [content addSubview:brBtn];
+    UIButton *scBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    scBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [scBtn setTitle:[NSString stringWithFormat:@"脚本（%lu）›", (unsigned long)self.pack.scripts.count] forState:UIControlStateNormal];
+    scBtn.titleLabel.font = [UIFont systemFontOfSize:15];
+    scBtn.contentHorizontalAlignment = UIControlContentHorizontalAlignmentLeft;
+    [scBtn addTarget:self action:@selector(showScripts) forControlEvents:UIControlEventTouchUpInside];
+    [content addSubview:scBtn];
+
+    // 打开文件 App
+    UIButton *filesBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    filesBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [filesBtn setTitle:@"在文件 App 中打开资源包目录" forState:UIControlStateNormal];
+    filesBtn.titleLabel.font = [UIFont systemFontOfSize:14];
+    [filesBtn addTarget:self action:@selector(openFiles) forControlEvents:UIControlEventTouchUpInside];
+    [content addSubview:filesBtn];
+
+    // 底部删除
+    UIButton *delBtn = [UIButton buttonWithType:UIButtonTypeSystem];
+    delBtn.translatesAutoresizingMaskIntoConstraints = NO;
+    [delBtn setTitle:@"删除此包" forState:UIControlStateNormal];
+    [delBtn setTitleColor:[UIColor systemRedColor] forState:UIControlStateNormal];
+    delBtn.titleLabel.font = [UIFont systemFontOfSize:15 weight:UIFontWeightMedium];
+    [delBtn addTarget:self action:@selector(deletePack) forControlEvents:UIControlEventTouchUpInside];
+    [content addSubview:delBtn];
+
+    UILayoutGuide *g = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [sv.topAnchor constraintEqualToAnchor:g.topAnchor], [sv.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
+        [sv.trailingAnchor constraintEqualToAnchor:g.trailingAnchor], [sv.bottomAnchor constraintEqualToAnchor:g.bottomAnchor],
+        [content.topAnchor constraintEqualToAnchor:sv.topAnchor constant:16],
+        [content.leadingAnchor constraintEqualToAnchor:sv.leadingAnchor constant:20],
+        [content.trailingAnchor constraintEqualToAnchor:sv.trailingAnchor constant:-20],
+        [content.bottomAnchor constraintEqualToAnchor:sv.bottomAnchor constant:-24],
+        [content.widthAnchor constraintEqualToAnchor:sv.widthAnchor constant:-40],
+        [intro.topAnchor constraintEqualToAnchor:content.topAnchor],
+        [intro.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [intro.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [name.topAnchor constraintEqualToAnchor:intro.topAnchor constant:14],
+        [name.leadingAnchor constraintEqualToAnchor:intro.leadingAnchor constant:14],
+        [name.trailingAnchor constraintEqualToAnchor:intro.trailingAnchor constant:-14],
+        [desc.topAnchor constraintEqualToAnchor:name.bottomAnchor constant:8],
+        [desc.leadingAnchor constraintEqualToAnchor:intro.leadingAnchor constant:14],
+        [desc.trailingAnchor constraintEqualToAnchor:intro.trailingAnchor constant:-14],
+        [meta.topAnchor constraintEqualToAnchor:desc.bottomAnchor constant:8],
+        [meta.leadingAnchor constraintEqualToAnchor:intro.leadingAnchor constant:14],
+        [meta.trailingAnchor constraintEqualToAnchor:intro.trailingAnchor constant:-14],
+        [meta.bottomAnchor constraintEqualToAnchor:intro.bottomAnchor constant:-12],
+        [enLbl.topAnchor constraintEqualToAnchor:intro.bottomAnchor constant:20],
+        [enLbl.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [self.enableSwitch.centerYAnchor constraintEqualToAnchor:enLbl.centerYAnchor],
+        [self.enableSwitch.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [brBtn.topAnchor constraintEqualToAnchor:enLbl.bottomAnchor constant:20],
+        [brBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [brBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [scBtn.topAnchor constraintEqualToAnchor:brBtn.bottomAnchor constant:12],
+        [scBtn.leadingAnchor constraintEqualToAnchor:content.leadingAnchor],
+        [scBtn.trailingAnchor constraintEqualToAnchor:content.trailingAnchor],
+        [filesBtn.topAnchor constraintEqualToAnchor:scBtn.bottomAnchor constant:24],
+        [filesBtn.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
+        [delBtn.topAnchor constraintEqualToAnchor:filesBtn.bottomAnchor constant:32],
+        [delBtn.centerXAnchor constraintEqualToAnchor:content.centerXAnchor],
+        [delBtn.bottomAnchor constraintEqualToAnchor:content.bottomAnchor]
+    ]];
+}
+
+- (void)togglePack:(UISwitch *)sw {
+    [[RYResourcePackManager shared] setPack:self.packKey enabled:sw.on];
+    self.pack = [[RYResourcePackManager shared] packForKey:self.packKey];
+}
+- (void)showBridges { [self showList:1]; }
+- (void)showScripts { [self showList:2]; }
+
+- (void)showList:(NSInteger)mode {
+    self.mode = mode;
+    self.items = (mode == 1) ? self.pack.bridges : self.pack.scripts;
+    for (UIView *v in self.view.subviews) [v removeFromSuperview];
+    self.navigationItem.title = (mode == 1) ? @"桥" : @"脚本";
+    UITableView *tv = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+    tv.translatesAutoresizingMaskIntoConstraints = NO;
+    tv.backgroundColor = RP_BG;
+    tv.dataSource = self; tv.delegate = self;
+    [self.view addSubview:tv];
+    UIButton *back = [UIButton buttonWithType:UIButtonTypeSystem];
+    [back setTitle:@"‹ 返回资源包" forState:UIControlStateNormal];
+    back.titleLabel.font = [UIFont systemFontOfSize:14];
+    [back addTarget:self action:@selector(backToDetail) forControlEvents:UIControlEventTouchUpInside];
+    tv.tableHeaderView = back;
+    [back sizeToFit];
+    CGRect f = tv.tableHeaderView.frame; f.size.height = 40; tv.tableHeaderView.frame = f;
+    UILayoutGuide *g = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [tv.topAnchor constraintEqualToAnchor:g.topAnchor], [tv.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
+        [tv.trailingAnchor constraintEqualToAnchor:g.trailingAnchor], [tv.bottomAnchor constraintEqualToAnchor:g.bottomAnchor]
+    ]];
+}
+- (void)backToDetail { [self buildDetail]; }
+
+- (void)openFiles {
+    NSString *dir = [[[RYResourcePackManager shared] rootDir] stringByAppendingPathComponent:self.packKey];
+    NSURL *u = [NSURL fileURLWithPath:dir isDirectory:YES];
+    if ([[UIApplication sharedApplication] canOpenURL:u]) {
+        [[UIApplication sharedApplication] openURL:u options:@{} completionHandler:nil];
+    } else {
+        UIAlertController *a = [UIAlertController alertControllerWithTitle:@"无法打开"
+            message:[NSString stringWithFormat:@"文件 App 不支持直接跳转目录。\\n路径: %@", dir]
+            preferredStyle:UIAlertControllerStyleAlert];
+        [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+        [self presentViewController:a animated:YES completion:nil];
+    }
+}
+- (void)deletePack {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:@"删除资源包"
+        message:[NSString stringWithFormat:@"确认删除「%@」？此操作不可撤销。", self.pack.name]
+        preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"删除" style:UIAlertActionStyleDestructive handler:^(UIAlertAction *_) {
+        [[RYResourcePackManager shared] deletePack:self.packKey];
+        [self close];
+    }]];
+    [a addAction:[UIAlertAction actionWithTitle:@"取消" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+
+#pragma mark - table
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return self.items.count ?: 1; }
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *c = [tv dequeueReusableCellWithIdentifier:@"c"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
+    c.backgroundColor = RP_PANEL;
+    if (self.items.count == 0) {
+        c.textLabel.text = self.mode == 1 ? @"（无桥）" : @"（无脚本）";
+        c.detailTextLabel.text = @""; c.accessoryView = nil; return c;
+    }
+    NSString *n = self.items[ip.row];
+    c.textLabel.text = n;
+    if (self.mode == 1) {
+        BOOL on = [self.pack.bridgeStates[n] boolValue];
+        UISwitch *sw = [[UISwitch alloc] init]; sw.on = on; sw.tag = ip.row;
+        [sw addTarget:self action:@selector(toggleBridge:) forControlEvents:UIControlEventValueChanged];
+        c.accessoryView = sw;
+        c.detailTextLabel.text = on ? @"已启用" : @"已禁用";
+    } else {
+        c.detailTextLabel.text = @"脚本（点击运行）";
+        c.accessoryView = nil;
+    }
+    return c;
+}
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:NO];
+    if (self.mode == 2 && self.items.count) {
+        // 脚本：用通知交给主引擎执行（避免耦合）
+        NSString *script = [[[RYResourcePackManager shared] scriptSourcesForPack:self.packKey] objectAtIndex:ip.row];
+        [[NSNotificationCenter defaultCenter] postNotificationName:@"RYRunScriptSource" object:script];
+    }
+}
+- (void)toggleBridge:(UISwitch *)sw {
+    NSString *n = self.items[sw.tag];
+    [[RYResourcePackManager shared] setBridge:n enabled:sw.on inPack:self.packKey];
+    self.pack = [[RYResourcePackManager shared] packForKey:self.packKey];
+    [[self.view.subviews firstObject] reloadData];
+}
+@end
+
+#pragma mark - 官方源页面
+@interface RYOfficialPacksVC () <UITableViewDataSource, UITableViewDelegate>
+@property (nonatomic, strong) NSArray<NSDictionary *> *remote;
+@property (nonatomic, strong) UITableView *tv;
+@property (nonatomic, strong) UIActivityIndicatorView *spin;
+@end
+
+@implementation RYOfficialPacksVC
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = RP_BG;
+    self.title = @"官方资源包";
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithTitle:@"返回"
+        style:UIBarButtonItemStylePlain target:self action:@selector(back)];
+    self.tv = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
+    self.tv.translatesAutoresizingMaskIntoConstraints = NO;
+    self.tv.backgroundColor = RP_BG; self.tv.dataSource = self; self.tv.delegate = self;
+    [self.view addSubview:self.tv];
+    self.spin = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleMedium];
+    self.spin.translatesAutoresizingMaskIntoConstraints = NO; self.spin.hidesWhenStopped = YES;
+    [self.view addSubview:self.spin];
+    UILayoutGuide *g = self.view.safeAreaLayoutGuide;
+    [NSLayoutConstraint activateConstraints:@[
+        [self.tv.topAnchor constraintEqualToAnchor:g.topAnchor constant:8],
+        [self.tv.leadingAnchor constraintEqualToAnchor:g.leadingAnchor],
+        [self.tv.trailingAnchor constraintEqualToAnchor:g.trailingAnchor],
+        [self.tv.bottomAnchor constraintEqualToAnchor:g.bottomAnchor],
+        [self.spin.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
+        [self.spin.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor]
+    ]];
+    [self.spin startAnimating];
+    [[RYResourcePackManager shared] fetchOfficialPacks:^(NSArray *packs, NSString *error) {
+        [self.spin stopAnimating];
+        if (error) {
+            UIAlertController *a = [UIAlertController alertControllerWithTitle:@"获取官方源失败" message:error preferredStyle:UIAlertControllerStyleAlert];
+            [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+            [self presentViewController:a animated:YES completion:nil];
+            return;
+        }
+        self.remote = packs;
+        [self.tv reloadData];
+    }];
+}
+- (void)back { [self dismissViewControllerAnimated:YES completion:nil]; }
+
+- (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s { return self.remote.count ?: 1; }
+- (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
+    UITableViewCell *c = [tv dequeueReusableCellWithIdentifier:@"o"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"o"];
+    c.backgroundColor = RP_PANEL;
+    if (self.remote.count == 0) {
+        c.textLabel.text = @"（官方源暂无资源包）"; c.detailTextLabel.text = @""; c.accessoryView = nil; return c;
+    }
+    NSDictionary *item = self.remote[ip.row];
+    NSString *name = item[@"name"] ?: @"?";
+    NSString *key = [name stringByDeletingPathExtension];
+    RYResourcePackInfo *local = [[RYResourcePackManager shared] packForKey:key];
+    c.textLabel.text = name;
+    c.detailTextLabel.text = local ? [NSString stringWithFormat:@"本地 v%@", local.version ?: @"?"] : @"仓库官方包";
+    UIButton *btn = [UIButton buttonWithType:UIButtonTypeSystem];
+    NSString *label; UIColor *color;
+    if (!local) { label = @"安装"; color = [UIColor systemGreenColor]; }
+    else { label = @"已安装"; color = [UIColor systemGrayColor]; }
+    [btn setTitle:label forState:UIControlStateNormal];
+    [btn setTitleColor:color forState:UIControlStateNormal];
+    btn.titleLabel.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+    [btn sizeToFit]; CGRect f = btn.frame; f.size.width = MAX(f.size.width + 16, 64); btn.frame = f;
+    btn.tag = ip.row;
+    [btn addTarget:self action:@selector(install:) forControlEvents:UIControlEventTouchUpInside];
+    c.accessoryView = btn;
+    return c;
+}
+- (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
+    [tv deselectRowAtIndexPath:ip animated:NO];
+    if (!self.remote.count) return;
+    NSDictionary *item = self.remote[ip.row];
+    NSString *key = [[item[@"name"] ?: @"" stringByDeletingPathExtension] copy];
+    RYResourcePackInfo *local = [[RYResourcePackManager shared] packForKey:key];
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:item[@"name"] ?: @"资源包"
+        message:local ? [NSString stringWithFormat:@"%@\\n本地已安装 v%@", local.desc ?: @"", local.version ?: @"?"] : @"仓库官方资源包，点击右侧安装。"
+        preferredStyle:UIAlertControllerStyleAlert];
+    if (local) {
+        [a addAction:[UIAlertAction actionWithTitle:@"查看已装包" style:UIAlertActionStyleDefault handler:^(UIAlertAction *_) {
+            RYResourcePackDetailVC *d = [RYResourcePackDetailVC new]; d.packKey = key;
+            UINavigationController *n = [[UINavigationController alloc] initWithRootViewController:d];
+            n.modalPresentationStyle = UIModalPresentationFullScreen;
+            [self presentViewController:n animated:YES completion:nil];
+        }]];
+    }
+    [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+- (void)install:(UIButton *)sender {
+    NSDictionary *item = self.remote[sender.tag];
+    NSString *urlStr = item[@"download"] ?: @"";
+    if (!urlStr.length) return;
+    [[NSURLSession sharedSession] dataTaskWithURL:[NSURL URLWithString:urlStr] completionHandler:^(NSData *data, NSURLResponse *r, NSError *e) {
+        if (e || !data) { dispatch_async(dispatch_get_main_queue(), ^{ [self alert:@"下载失败" msg:e.localizedDescription ?: @""]; }); return; }
+        NSDictionary *res = [[RYResourcePackManager shared] installOfficialPack:item[@"name"] data:data];
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [self alert:[res[@"ok"] boolValue] ? @"安装成功" : @"安装失败"
+                    msg:[res[@"ok"] boolValue] ? [NSString stringWithFormat:@"%@ v%@", res[@"name"], res[@"version"]] : (res[@"error"] ?: @"")];
+            [self.tv reloadData];
+        });
+    }] resume];
+}
+- (void)alert:(NSString *)title msg:(NSString *)msg {
+    UIAlertController *a = [UIAlertController alertControllerWithTitle:title message:msg preferredStyle:UIAlertControllerStyleAlert];
+    [a addAction:[UIAlertAction actionWithTitle:@"好" style:UIAlertActionStyleCancel handler:nil]];
+    [self presentViewController:a animated:YES completion:nil];
+}
+@end
