@@ -20,7 +20,7 @@
 #define SP_RED     [UIColor systemRedColor]
 #define SP_AMBER   [UIColor systemOrangeColor]
 
-@interface RYSecurityPaneVC () <UITableViewDataSource, UITableViewDelegate>
+@interface RYSecurityPaneVC () <UITableViewDataSource, UITableViewDelegate, UISearchBarDelegate>
 @property (nonatomic, strong) UISegmentedControl *seg;
 @property (nonatomic, strong) UIView *hostView;
 @property (nonatomic, strong) UITableView *diagTable;
@@ -34,6 +34,8 @@
 @property (nonatomic, strong) NSArray *diagResults;
 @property (nonatomic, strong) NSArray *cmdHigh;
 @property (nonatomic, strong) NSArray *cmdNormal;
+@property (nonatomic, strong) UISearchBar *cmdSearch;
+@property (nonatomic, copy) NSString *cmdFilter;
 @property (nonatomic, assign) BOOL diagRunning;
 @property (nonatomic, strong) UIActivityIndicatorView *spin;
 @end
@@ -138,6 +140,13 @@
     tip.numberOfLines = 3;
     [v addSubview:tip];
 
+    self.cmdSearch = [[UISearchBar alloc] init];
+    self.cmdSearch.translatesAutoresizingMaskIntoConstraints = NO;
+    self.cmdSearch.placeholder = @"搜索命令名（如 task / posix / mach）";
+    self.cmdSearch.barStyle = UIBarStyleBlack;
+    self.cmdSearch.delegate = self;
+    [v addSubview:self.cmdSearch];
+
     self.cmdTable = [[UITableView alloc] initWithFrame:CGRectZero style:UITableViewStyleInsetGrouped];
     self.cmdTable.translatesAutoresizingMaskIntoConstraints = NO;
     self.cmdTable.backgroundColor = SP_BG;
@@ -149,7 +158,10 @@
         [tip.topAnchor constraintEqualToAnchor:v.topAnchor constant:0],
         [tip.leadingAnchor constraintEqualToAnchor:v.leadingAnchor constant:0],
         [tip.trailingAnchor constraintEqualToAnchor:v.trailingAnchor constant:0],
-        [self.cmdTable.topAnchor constraintEqualToAnchor:tip.bottomAnchor constant:8],
+        [self.cmdSearch.topAnchor constraintEqualToAnchor:tip.bottomAnchor constant:6],
+        [self.cmdSearch.leadingAnchor constraintEqualToAnchor:v.leadingAnchor constant:-8],
+        [self.cmdSearch.trailingAnchor constraintEqualToAnchor:v.trailingAnchor constant:8],
+        [self.cmdTable.topAnchor constraintEqualToAnchor:self.cmdSearch.bottomAnchor constant:4],
         [self.cmdTable.leadingAnchor constraintEqualToAnchor:v.leadingAnchor constant:0],
         [self.cmdTable.trailingAnchor constraintEqualToAnchor:v.trailingAnchor constant:0],
         [self.cmdTable.bottomAnchor constraintEqualToAnchor:v.bottomAnchor constant:0]
@@ -294,14 +306,28 @@
 }
 
 - (void)reloadCommands {
-    self.cmdHigh = [RYPermLog highRiskCommands];
-    NSMutableArray *normal = [NSMutableArray array];
+    NSArray *allHigh = [RYPermLog highRiskCommands];
+    NSMutableArray *allNormal = [NSMutableArray array];
     for (NSString *c in [RYPermLog managedCommands]) {
-        if (![self.cmdHigh containsObject:c]) [normal addObject:c];
+        if (![allHigh containsObject:c]) [allNormal addObject:c];
     }
-    self.cmdNormal = normal;
+    NSString *f = self.cmdFilter;
+    if (f.length) {
+        NSMutableArray *fh = [NSMutableArray array], *fn = [NSMutableArray array];
+        for (NSString *c in allHigh) if ([c rangeOfString:f options:NSCaseInsensitiveSearch].location != NSNotFound) [fh addObject:c];
+        for (NSString *c in allNormal) if ([c rangeOfString:f options:NSCaseInsensitiveSearch].location != NSNotFound) [fn addObject:c];
+        self.cmdHigh = fh; self.cmdNormal = fn;
+    } else {
+        self.cmdHigh = allHigh; self.cmdNormal = allNormal;
+    }
     [self.cmdTable reloadData];
 }
+
+- (void)searchBar:(UISearchBar *)searchBar textDidChange:(NSString *)searchText {
+    self.cmdFilter = searchText.length ? searchText : nil;
+    [self reloadCommands];
+}
+- (void)searchBarSearchButtonClicked:(UISearchBar *)searchBar { [searchBar resignFirstResponder]; }
 
 - (void)reloadLogs {
     NSInteger h = [[RYPermLog shared] countHigh];
