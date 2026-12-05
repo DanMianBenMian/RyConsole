@@ -29,7 +29,7 @@ jobs:
           export CC="$(xcrun --sdk iphoneos --find clang) -isysroot $SDK -arch arm64 -miphoneos-version-min=16.0"
           export CFLAGS="-isysroot $SDK -arch arm64 -miphoneos-version-min=16.0 -O3"
           export LDFLAGS="-isysroot $SDK -arch arm64"
-          ./Configure ios-common no-shared no-tests no-apps --prefix=$PWD/ios-out
+          ./Configure ios-common no-shared no-tests --prefix=$PWD/ios-out
           make -j$(sysctl -n hw.ncpu)
           make install_sw
 
