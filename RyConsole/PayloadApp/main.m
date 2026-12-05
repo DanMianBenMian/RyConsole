@@ -703,8 +703,8 @@ static NSString *machMsgSendOolNative(NSDictionary *opts) {
     long port = [opts[@"port"] longValue];
     if (port <= 0) return @"{\"ok\":false,\"error\":\"port must be >0 (portAlloc+portInsertRight 自环)\"}";
     NSArray *ool = opts[@"ool"];
-    if (![ool isKindOfClass:[NSArray class]] || ool.count == 0 || ool.count > 8)
-        return @"{\"ok\":false,\"error\":\"ool must be an array of 1..8 {addr,size} entries\"}";
+    if (![ool isKindOfClass:[NSArray class]] || ool.count == 0 || ool.count > 16)
+        return @"{\"ok\":false,\"error\":\"ool must be an array of 1..16 {addr,size} entries\"}";
     const NSUInteger HK = sizeof(mach_msg_header_t);   // 24 (LP64)
     const NSUInteger BK = sizeof(mach_msg_body_t);     // 4
     const NSUInteger DK = sizeof(mach_msg_ool_descriptor_t); // 16 (LP64)
@@ -754,8 +754,14 @@ static NSString *machMsgSendOolNative(NSDictionary *opts) {
         }
         mach_msg_ool_descriptor_t d; memset(&d, 0, sizeof(d));
         d.address = (void *)(uintptr_t)addr;
-        d.deallocate = 0;                 // 不交给内核回收，调用方 memFree 自己管
-        d.copy = MACH_MSG_PHYSICAL_COPY;  // 物理拷贝，避免 virtual copy 的语义分歧
+        // deallocate / copy 暴露为可选项（#24 研究需对位语义），默认维持安全值：
+        //   deallocate 默认 0（不交内核回收，调用方 memFree 自己管）——设 1 时内核会回收该页，
+        //     之后别再 memFree，否则 double-free；这是研究所需的危险操作，故显式 opt-in。
+        //   copy 默认 MACH_MSG_PHYSICAL_COPY(0)；可传 MACH_MSG_VIRTUAL_COPY(1)/ALLOCATE(2) 测语义分歧。
+        unsigned long long dealloc = [item[@"deallocate"] unsignedLongLongValue];
+        unsigned long long copyOpt = [item[@"copy"] unsignedLongLongValue];
+        d.deallocate = (dealloc ? 1 : 0);
+        d.copy = (mach_msg_copy_options_t)(copyOpt <= 3 ? copyOpt : MACH_MSG_PHYSICAL_COPY);
         d.type = MACH_MSG_OOL_DESCRIPTOR;
         d.size = (mach_msg_size_t)sz;
         memcpy(base + HK + BK + DK * i, &d, DK);
@@ -801,10 +807,12 @@ static NSString *machMsgRecvOolNative(NSDictionary *opts) {
         NSMutableArray *descs = [NSMutableArray array];
         const NSUInteger HK = sizeof(mach_msg_header_t), BK = sizeof(mach_msg_body_t);
         const NSUInteger DK = sizeof(mach_msg_ool_descriptor_t);
+        NSUInteger rawDescCount = 0;
         if ((hdr.msgh_bits & MACH_MSGH_BITS_COMPLEX) && msgSize >= HK + BK) {
             mach_msg_body_t body; memcpy(&body, (unsigned char *)buf + HK, BK);
-            NSUInteger n = body.msgh_descriptor_count;
-            if (n > 8) n = 8;  // 防越界：桥侧最多解析 8 条
+            rawDescCount = body.msgh_descriptor_count;
+            NSUInteger n = rawDescCount;
+            if (n > 16) n = 16;  // 防越界：桥侧最多解析 16 条；原始 descriptorCount 末尾如实回传
             for (NSUInteger i = 0; i < n; i++) {
                 NSUInteger off = HK + BK + DK * i;
                 if (off + DK > msgSize) break;
@@ -812,23 +820,30 @@ static NSString *machMsgRecvOolNative(NSDictionary *opts) {
                 NSMutableDictionary *dm = [NSMutableDictionary dictionary];
                 dm[@"type"] = @((unsigned)d.type);
                 dm[@"size"] = @((unsigned long long)d.size);
-                // 内核接收后把 d.address 重写为指向同一缓冲区内的负载区（通常在所有 descriptor 之后，
-                // 不保证紧跟本条），故按 [d.address, d.address+size) ⊆ [buf, buf+msgSize) 校验，
-                // 而不是 off+DK（后者在多条 OOL 时会把第 2 条以后全判越界）。
+                // ★ 边界必须用整块接收缓冲 [buf, buf+maxSize)，不是 [buf, buf+msgSize)：
+                //   xnu 的 msgh_size 只计线性消息（header+body+descriptors+trailer），**不含 OOL payload**；
+                //   内核 copyout 后把 d.address 重写为指向缓冲区内、位于线性区之后的负载区。
+                //   用 msgSize 当上界会把所有正常 OOL 判越界 → b64 永远抽不到（自发自收 V1 必挂）。
+                //   buf 是 calloc(maxSize) 整块分配，OOL 负载必落其中，用 maxSize 做上界既安全又不误伤。
                 uintptr_t pAddr = (uintptr_t)d.address;
-                uintptr_t bLo = (uintptr_t)buf, bHi = bLo + msgSize;
+                uintptr_t bLo = (uintptr_t)buf, bHi = bLo + (NSUInteger)maxSize;
                 if (d.type == MACH_MSG_OOL_DESCRIPTOR && d.address && d.size > 0
                     && d.size <= 65536 && pAddr >= bLo && pAddr < bHi
                     && (uint64_t)d.size <= (uint64_t)(bHi - pAddr)) {
                     NSData *payload = [NSData dataWithBytes:d.address length:d.size];
                     dm[@"b64"] = [payload base64EncodedStringWithOptions:0];
+                } else if (d.type == MACH_MSG_OOL_DESCRIPTOR) {
+                    // 抽不到时给出可诊断信息，而不是静默缺 b64（避免再次"测不准"）
+                    dm[@"note"] = (d.address == 0) ? @"ool address rewritten to NULL"
+                                : @"ool payload outside recv buffer (raise maxSize)";
                 }
                 [descs addObject:dm];
             }
         }
         NSData *jd = [NSJSONSerialization dataWithJSONObject:descs options:0 error:nil];
         NSString *js = jd ? [[NSString alloc] initWithData:jd encoding:NSUTF8StringEncoding] : @"[]";
-        [out appendFormat:@",\"ool\":%@,\"descriptorCount\":%lu", js, (unsigned long)descs.count];
+        [out appendFormat:@",\"ool\":%@,\"descriptorCount\":%lu,\"parsedCount\":%lu",
+            js, (unsigned long)rawDescCount, (unsigned long)descs.count];
     }
     [out appendString:@"}"];
     free(buf);
