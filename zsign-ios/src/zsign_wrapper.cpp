@@ -11,12 +11,11 @@
 //    int  RYZSignAdhoc(const char *srcPath, const char *dstPath,
 //                      char *errBuf, int errBufSize);
 //
-// mach-o.h 依赖 uint32_t 但自身未 include <stdint.h>（zsign 原工程靠编译顺序兜底），
-// wrapper 单独编译时必须先补上，否则 uint32_t 未定义。
-#include <stdint.h>
+// zsign 的 macho.h/archo.h/mach-o.h 都依赖 common.h 先引入的标准头（set/string/stdint），
+// 原工程靠 .cpp 的 include 顺序兜底；wrapper 单独编译必须先 include common.h。
+#include "common.h"
 #include "macho.h"
 #include "openssl.h"
-#include "common.h"
 #include <string>
 #include <cstring>
 
