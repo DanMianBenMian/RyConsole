@@ -2,6 +2,7 @@
 //  RYResourcePack.m — 资源包系统实现（V2.6.0）
 //
 #import "RYResourcePack.h"
+#import "RYZipExtract.h"
 #import <spawn.h>
 #import <sys/wait.h>
 #import <unistd.h>
@@ -191,30 +192,8 @@ extern char **environ;
     [[NSFileManager defaultManager] copyItemAtURL:url toURL:[NSURL fileURLWithPath:tmp] error:&err];
     if (sec) [url stopAccessingSecurityScopedResource];
     if (err) return @{@"ok":@NO, @"error":err.localizedDescription};
-
-    NSData *head = [NSData dataWithContentsOfFile:tmp];
-    if (head.length < 4 || memcmp(head.bytes, "PK\x03\x04", 4) != 0)
-        return @{@"ok":@NO, @"error":@"not a valid .rct (zip) file"};
-
     NSString *base = [url.lastPathComponent stringByDeletingPathExtension];
-    NSString *dest = [[self rootDir] stringByAppendingPathComponent:base];
-    if ([[NSFileManager defaultManager] fileExistsAtPath:dest])
-        [[NSFileManager defaultManager] removeItemAtPath:dest error:nil];
-    [[NSFileManager defaultManager] createDirectoryAtPath:dest withIntermediateDirectories:YES attributes:nil error:nil];
-
-    const char *argv[] = {"/usr/bin/unzip", "-q", [tmp UTF8String], "-d", [dest UTF8String], NULL};
-    pid_t pid = 0;
-    int spawnErr = posix_spawn(&pid, "/usr/bin/unzip", NULL, NULL, (char *const *)argv, environ);
-    if (spawnErr != 0) return @{@"ok":@NO, @"error":[NSString stringWithFormat:@"unzip spawn err=%d", spawnErr]};
-    int status = 0; waitpid(pid, &status, 0);
-    int code = WEXITSTATUS(status);
-    if (code != 0 && code != 1)
-        return @{@"ok":@NO, @"error":[NSString stringWithFormat:@"unzip exit=%d", code]};
-
-    NSData *jd = [NSData dataWithContentsOfFile:[dest stringByAppendingPathComponent:@"system.json"]];
-    NSDictionary *meta = jd ? [NSJSONSerialization JSONObjectWithData:jd options:0 error:nil] : nil;
-    if (!meta[@"name"]) return @{@"ok":@NO, @"error":@"system.json missing name"};
-    return @{@"ok":@YES, @"key":base, @"name":meta[@"name"], @"desc":meta[@"description"] ?: @""};
+    return [self installRCTData:[NSData dataWithContentsOfFile:tmp] baseName:base];
 }
 
 - (NSArray<NSString *> *)enabledBridgeSources {
@@ -281,25 +260,45 @@ static NSString * const RYOfficialRepo = @"https://api.github.com/repos/DanMianB
 }
 
 - (NSDictionary *)installOfficialPack:(NSString *)rctName data:(NSData *)data {
-    NSString *tmp = [NSTemporaryDirectory() stringByAppendingPathComponent:rctName];
-    if (![data writeToFile:tmp atomically:YES]) return @{@"ok":@NO, @"error":@"写入临时文件失败"};
-    NSData *head = [data subdataWithRange:NSMakeRange(0, MIN((NSUInteger)4, data.length))];
-    if (head.length < 4 || memcmp(head.bytes, "PK\x03\x04", 4) != 0)
-        return @{@"ok":@NO, @"error":@"官方包不是有效 .rct"};
-    NSString *base = [rctName stringByDeletingPathExtension];
-    NSString *dest = [[self rootDir] stringByAppendingPathComponent:base];
-    if ([[NSFileManager defaultManager] fileExistsAtPath:dest])
-        [[NSFileManager defaultManager] removeItemAtPath:dest error:nil];
-    [[NSFileManager defaultManager] createDirectoryAtPath:dest withIntermediateDirectories:YES attributes:nil error:nil];
-    const char *argv[] = {"/usr/bin/unzip", "-q", [tmp UTF8String], "-d", [dest UTF8String], NULL};
-    pid_t pid = 0;
-    int e = posix_spawn(&pid, "/usr/bin/unzip", NULL, NULL, (char *const *)argv, environ);
-    if (e != 0) return @{@"ok":@NO, @"error":[NSString stringWithFormat:@"unzip spawn err=%d", e]};
-    int status = 0; waitpid(pid, &status, 0);
-    if (WEXITSTATUS(status) > 1) return @{@"ok":@NO, @"error":[NSString stringWithFormat:@"unzip exit=%d", WEXITSTATUS(status)]};
-    NSData *jd = [NSData dataWithContentsOfFile:[dest stringByAppendingPathComponent:@"system.json"]];
+    return [self installRCTData:data baseName:[rctName stringByDeletingPathExtension]];
+}
+
+// 安全安装：先解压到临时目录 + 校验 system.json，成功才原子替换目标（失败不损坏已有包）
+- (NSDictionary *)installRCTData:(NSData *)data baseName:(NSString *)base {
+    if (!data || data.length < 4) return @{@"ok":@NO, @"error":@"包数据为空"};
+    const uint8_t *b = data.bytes;
+    if (!(b[0]==0x50 && b[1]==0x4b && b[2]==0x03 && b[3]==0x04))
+        return @{@"ok":@NO, @"error":@"不是有效的 .rct (zip) 文件"};
+
+    NSFileManager *fm = [NSFileManager defaultManager];
+    NSString *tmpDir = [NSTemporaryDirectory() stringByAppendingPathComponent:
+                        [NSString stringWithFormat:@"rct_install_%@_%d", base, (int)arc4random()]];
+    [fm removeItemAtPath:tmpDir error:nil];
+
+    NSString *zipErr = nil;
+    if (![RYZipExtract unzipData:data toDirectory:tmpDir error:&zipErr])
+        return @{@"ok":@NO, @"error":zipErr ?: @"解压失败"};
+
+    NSData *jd = [NSData dataWithContentsOfFile:[tmpDir stringByAppendingPathComponent:@"system.json"]];
     NSDictionary *meta = jd ? [NSJSONSerialization JSONObjectWithData:jd options:0 error:nil] : nil;
-    if (!meta[@"name"]) return @{@"ok":@NO, @"error":@"system.json 缺少 name"};
-    return @{@"ok":@YES, @"key":base, @"name":meta[@"name"], @"version":meta[@"version"] ?: @"?"};
+    if (!meta[@"name"]) {
+        [fm removeItemAtPath:tmpDir error:nil];
+        return @{@"ok":@NO, @"error":@"system.json 缺少 name（包已丢弃，本地未改动）"};
+    }
+
+    NSString *dest = [[self rootDir] stringByAppendingPathComponent:base];
+    NSString *backup = [dest stringByAppendingString:@".bak"];
+    [fm removeItemAtPath:backup error:nil];
+    BOOL hadOld = [fm fileExistsAtPath:dest];
+    if (hadOld && ![fm moveItemAtPath:dest toPath:backup error:nil])
+        return @{@"ok":@NO, @"error":@"备份旧包失败（本地未改动）"};
+    if (![fm moveItemAtPath:tmpDir toPath:dest error:nil]) {
+        if (hadOld) [fm moveItemAtPath:backup toPath:dest error:nil];
+        return @{@"ok":@NO, @"error":@"安装移动失败（已回滚）"};
+    }
+    if (hadOld) [fm removeItemAtPath:backup error:nil];
+
+    return @{@"ok":@YES, @"key":base, @"name":meta[@"name"], @"version":meta[@"version"] ?: @"?",
+             @"desc":meta[@"description"] ?: @""};
 }
 @end
