@@ -907,7 +907,7 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
 
     // 标题：左侧避开图标，右侧留出箭头位（右侧 inset 34）
     UILabel *t = ryLabel(title, 13.5f, RY_TEXT, NO);
-    t.frame = CGRectMake(boxX + box + 12, 12, 240, 24);
+    t.frame = CGRectMake(boxX + boxSz + 12, 12, 240, 24);
     t.userInteractionEnabled = NO;
     t.translatesAutoresizingMaskIntoConstraints = NO;
     [b addSubview:t];
