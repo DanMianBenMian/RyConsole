@@ -820,22 +820,30 @@ static NSString *machMsgRecvOolNative(NSDictionary *opts) {
                 NSMutableDictionary *dm = [NSMutableDictionary dictionary];
                 dm[@"type"] = @((unsigned)d.type);
                 dm[@"size"] = @((unsigned long long)d.size);
-                // ★ 边界必须用整块接收缓冲 [buf, buf+maxSize)，不是 [buf, buf+msgSize)：
-                //   xnu 的 msgh_size 只计线性消息（header+body+descriptors+trailer），**不含 OOL payload**；
-                //   内核 copyout 后把 d.address 重写为指向缓冲区内、位于线性区之后的负载区。
-                //   用 msgSize 当上界会把所有正常 OOL 判越界 → b64 永远抽不到（自发自收 V1 必挂）。
-                //   buf 是 calloc(maxSize) 整块分配，OOL 负载必落其中，用 maxSize 做上界既安全又不误伤。
-                uintptr_t pAddr = (uintptr_t)d.address;
-                uintptr_t bLo = (uintptr_t)buf, bHi = bLo + (NSUInteger)maxSize;
-                if (d.type == MACH_MSG_OOL_DESCRIPTOR && d.address && d.size > 0
-                    && d.size <= 65536 && pAddr >= bLo && pAddr < bHi
-                    && (uint64_t)d.size <= (uint64_t)(bHi - pAddr)) {
-                    NSData *payload = [NSData dataWithBytes:d.address length:d.size];
-                    dm[@"b64"] = [payload base64EncodedStringWithOptions:0];
+                // ★ 勘误 2（#24 comment #37 真机 V1）：OOL payload **不在接收缓冲 buf 内**！
+                //   xnu copyout 路径把内核 vm_map_copy_t 转成**独立新分配的用户 VM 区**，
+                //   并把 d.address 重写指向那里（接收方拥有该区、用后 vm_deallocate）。
+                //   所以绝不能拿 [buf, buf+maxSize) 当 payload 边界——那是 comment #36 的错误假设，
+                //   真机 maxSize 2048→65536 无变化即证。正确做法：直接用内核重写后的 d.address，
+                //   用 vm_read 读（自带可读性门禁，读不到返 kr，不崩），size 上限 64KB 防滥用。
+                if (d.type == MACH_MSG_OOL_DESCRIPTOR && d.address && d.size > 0 && d.size <= 65536) {
+                    vm_offset_t pdata = 0; mach_msg_type_number_t pcount = 0;
+                    kern_return_t prk = vm_read(mach_task_self(), (mach_vm_address_t)d.address,
+                                                (vm_size_t)d.size, &pdata, &pcount);
+                    if (prk == KERN_SUCCESS && pcount >= (mach_msg_type_number_t)d.size) {
+                        NSData *payload = [NSData dataWithBytes:(const void *)pdata length:d.size];
+                        dm[@"b64"] = [payload base64EncodedStringWithOptions:0];
+                        dm[@"addr"] = [NSString stringWithFormat:@"0x%llx", (unsigned long long)(uintptr_t)d.address];
+                        // 只释放 vm_read 自己分配的临时副本；d.address 那块是内核 vm_map_copyout
+                        // 给接收方的独立用户区，**所有权归调用方**（研究里可能要 memRead 它扫内核指针、
+                        // 或自己 vmDeallocate 测 deallocate 语义）——桥不擅自回收，回传 addr 让调用方处置。
+                        vm_deallocate(mach_task_self(), pdata, pcount);
+                    } else {
+                        dm[@"note"] = [NSString stringWithFormat:@"ool vm_read failed kr=0x%x", prk];
+                    }
                 } else if (d.type == MACH_MSG_OOL_DESCRIPTOR) {
-                    // 抽不到时给出可诊断信息，而不是静默缺 b64（避免再次"测不准"）
-                    dm[@"note"] = (d.address == 0) ? @"ool address rewritten to NULL"
-                                : @"ool payload outside recv buffer (raise maxSize)";
+                    dm[@"note"] = (d.address == 0) ? @"ool address rewritten to NULL (size=0?)"
+                                : @"ool size out of range 1..65536";
                 }
                 [descs addObject:dm];
             }
