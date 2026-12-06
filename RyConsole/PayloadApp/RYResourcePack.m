@@ -245,8 +245,12 @@ static NSString * const RYOfficialRepo = @"https://api.github.com/repos/DanMianB
             NSString *nm = item[@"name"] ?: @"";
             if (![nm hasSuffix:@".rct"]) continue;
             NSString *key = [nm stringByDeletingPathExtension];
+            // ★ 不用 Contents API 的 download_url（raw.githubusercontent.com 国内常不通）：
+            //   用 api.github.com 同域拿 base64 content 再解码（版本清单也是这么拉的）。
+            NSString *api = [NSString stringWithFormat:
+                @"https://api.github.com/repos/DanMianBenMian/RyConsole/contents/ResourcePack/%@", nm];
             [packs addObject:[NSMutableDictionary dictionaryWithDictionary:@{
-                @"name":nm, @"key":key, @"download":item[@"download_url"] ?: @"", @"size":item[@"size"] ?: @0}]];
+                @"name":nm, @"key":key, @"download":api, @"size":item[@"size"] ?: @0}]];
         }
         // 版本清单：走同一个 api.github.com 域（raw.githubusercontent.com 在国内常连不上）
         // Contents API 响应里带 base64 content，解码即得 versions.json 内容
