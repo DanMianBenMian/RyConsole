@@ -366,7 +366,14 @@ static BOOL rpVersionOlder(NSString *a, NSString *b) {
 - (void)URLSession:(NSURLSession *)s downloadTask:(NSURLSessionDownloadTask *)t didFinishDownloadingToURL:(NSURL *)loc {
     NSString *k = [self keyForTask:t session:s];
     if (!k) return;
-    NSData *data = [NSData dataWithContentsOfURL:loc];
+    NSData *raw = [NSData dataWithContentsOfURL:loc];
+    if (!raw) return;
+    // download 现在指向 api.github.com 的 contents JSON → 从 base64 content 解码出真正的 .rct
+    NSDictionary *j = [NSJSONSerialization JSONObjectWithData:raw options:0 error:nil];
+    NSString *b64 = j[@"content"];
+    NSData *data = [b64 isKindOfClass:[NSString class]]
+        ? [[NSData alloc] initWithBase64EncodedString:b64 options:NSDataBase64DecodingIgnoreUnknownCharacters]
+        : raw;   // 兼容旧直链（若 download_url 仍在）
     if (!data) return;
     NSDictionary *res = [[RYResourcePackManager shared] installOfficialPack:self.names[k] data:data];
     BOOL ok = [res[@"ok"] boolValue];
