@@ -8,7 +8,7 @@
 //   primHelp("iokitMap")      → 单个桥完整说明（含参数范围/返回/常见错误）
 //   primErrors()              → 错误约定总说明（返回值形态 / 错误串格式 / kr 怎么读）
 //   primMissing()             → 还没做成自解释错误的桥（诚实清单）
-var HELP_VERSION = "bridge_help v1.5 (build 2026-12-06 · 全量原语文档 116 条补齐)";
+var HELP_VERSION = "bridge_help v1.6 (build 2026-12-06 · #26 PAC 句柄 + #27 回调 trampoline)";
 var BRIDGE_VERSION = "v1.2 (build 2026-12-05)";
 if (typeof RYC_BRIDGES === "undefined") { var RYC_BRIDGES = {}; }
 RYC_BRIDGES["bridge_help"] = BRIDGE_VERSION;
@@ -1027,6 +1027,27 @@ var PRIM_DOC = [
     ret: "{ok,reply}",
     errs: "对象非法 → error",
     hint: "★注入 raw xpc_object_t（Fig 协议用）" },
+  { cat: "回调", name: "callbackAddr", sig: "callbackAddr('generic')", err: "code",
+    args: [{ n: "which", t: "string", r: "目前只支持 'generic'" }],
+    ret: "固定原生 C 函数地址（0x… 十六进制串），函数体在 __TEXT 可读",
+    errs: "其它 which → '0x0000000000000000'",
+    hint: "V2.6.4 / 帖子 #27：把此地址当 C 回调交给 CGPDFOperatorTableSetCallback 等回调式 API。固定原生函数 + 状态回读，不做 JS→C 任意回调（JIT 被沙盒拒）。" },
+  { cat: "回调", name: "callbackState / callbackReset", sig: "callbackState(clear?) / callbackReset()", err: "ok",
+    args: [{ n: "clear", t: "bool", r: "可选；true=读完后清零 slot 与 fired" }],
+    ret: "callbackState → {ok,slots[8],a,b,fired}；callbackReset → {ok}",
+    errs: "无失败分支",
+    hint: "回调触发后 slot 里是被传进来的 8 个参数（CGPDF 通常 a=scanner, b=info）。用 slot 里的 scanner 去 callPtr(CGPDFScannerPopString) 取真 text 对象，配 objHandle 句柄化避免 PAC 丢签名。" },
+  { cat: "运行时", name: "objHandle / objHandleCall", sig: "objHandle(ptrHex) / objHandleCall(handle, selName)", err: "code",
+    args: [{ n: "ptrHex", t: "string", r: "对象地址 0x…" }, { n: "handle", t: "number", r: "objHandle 返回的整数句柄（1-based）" },
+           { n: "selName", t: "string", r: "无参 selector 名，如 'length' / 'count'" }],
+    ret: "objHandle → {ok,handle}；objHandleCall → {ok,retHandle,ret}（ret 是 description 字符串）",
+    errs: "ptr 为空/句柄无效/selector 无效/对象不响应 → {ok:false,error}",
+    hint: "V2.6.4 / 帖子 #26 PAC 修复：原生侧保存**原始 id**（带 PAC 签名），JS 只拿整数句柄，绝不让签名指针过 hex 往返。objHandleCall 用原始 id 直接发消息，返回值自动建句柄并保活。⚠ 只支持无参 selector；复杂调用仍需 callPtr。" },
+  { cat: "运行时", name: "objHandleState / objHandleDrop / objHandleDrain", sig: "objHandleState(h) / objHandleDrop(h) / objHandleDrain()", err: "ok",
+    args: [{ n: "h", t: "number", r: "句柄" }],
+    ret: "State → {ok,handle,class,desc,count}；Drop → {ok,dropped}；Drain → {ok}",
+    errs: "句柄无效 → {ok:false,error}",
+    hint: "句柄表调试/清理。Drain 清空全表并释放保活对象——用完及时清，避免累积。" },
 ];
 
 function _hpMatch(e, f) {
