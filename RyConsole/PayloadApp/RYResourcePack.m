@@ -62,30 +62,39 @@ extern char **environ;
 #pragma mark - 内置包
 
 - (void)ensureBuiltinPacks {
+    // V2.6.2 起：IPA 不再内嵌资源包资源（bridge_*.js 已移出 bundle）。
+    // 包全部来自官方源：首次启动（目录为空且未拉过）静默拉取 ryc_safety + ryc_standard。
+    // 异步，不阻塞；失败不重试循环，用户可随时在「官方源」页手动装。
+    [self rootDir];  // 确保目录存在
     NSFileManager *fm = [NSFileManager defaultManager];
-    NSString *root = [self rootDir];
-    // 安全兜底包
-    NSString *safe = [root stringByAppendingPathComponent:@"ryc_safety"];
-    if (![fm fileExistsAtPath:safe] && ![self.states[@"ryc_safety"][@"deleted"] boolValue]) {
-        [fm createDirectoryAtPath:[safe stringByAppendingPathComponent:@"bridge"] withIntermediateDirectories:YES attributes:nil error:nil];
-        [fm createDirectoryAtPath:[safe stringByAppendingPathComponent:@"script"] withIntermediateDirectories:YES attributes:nil error:nil];
-        [self writeSystemJSON:@{@"name":@"安全兜底", @"description":@"参数守卫与类型检查，防止错误参数导致崩溃。建议始终启用。",
-                                @"version":@"1.0", @"builtin":@YES} toDir:safe];
-        [self copyBundledScript:@"bridge_guard.js" toDir:[safe stringByAppendingPathComponent:@"bridge"]];
+    NSArray *existing = [fm contentsOfDirectoryAtPath:[self rootDir] error:nil] ?: @[];
+    if (existing.count > 0 || [[NSUserDefaults standardUserDefaults] boolForKey:@"ryc_official_bootstrapped"]) return;
+    [[NSUserDefaults standardUserDefaults] setBool:YES forKey:@"ryc_official_bootstrapped"];
+    NSArray *seed = @[@"ryc_safety.rct", @"ryc_standard.rct"];
+    for (NSString *nm in seed) {
+        NSString *url = [NSString stringWithFormat:
+            @"https://github.com/DanMianBenMian/RyConsole/raw/main/ResourcePack/%@", nm];
+        // 用 api.github.com 拿 base64 content（与官方源同域，规避 raw 域名问题）
+        NSString *api = [NSString stringWithFormat:
+            @"https://api.github.com/repos/DanMianBenMian/RyConsole/contents/ResourcePack/%@", nm];
+        NSMutableURLRequest *req = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:api]
+                                                            cachePolicy:NSURLRequestReloadIgnoringLocalCacheData timeoutInterval:20];
+        [req setValue:@"application/vnd.github+json" forHTTPHeaderField:@"Accept"];
+        [req setValue:@"RyConsole" forHTTPHeaderField:@"User-Agent"];
+        [[[NSURLSession sharedSession] dataTaskWithRequest:req completionHandler:^(NSData *d, NSURLResponse *r, NSError *e) {
+            if (!d || e) return;
+            NSDictionary *j = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+            NSString *b64 = j[@"content"];
+            if (![b64 isKindOfClass:[NSString class]]) return;
+            NSData *rct = [[NSData alloc] initWithBase64EncodedString:b64 options:NSDataBase64DecodingIgnoreUnknownCharacters];
+            NSDictionary *res = [self installOfficialPack:nm data:rct];
+            if ([res[@"ok"] boolValue]) {
+                dispatch_async(dispatch_get_main_queue(), ^{
+                    [[NSNotificationCenter defaultCenter] postNotificationName:@"RYPacksChangedNotification" object:nil];
+                });
+            }
+        }] resume];
     }
-    // RyConsole 标准包
-    NSString *std = [root stringByAppendingPathComponent:@"ryc_standard"];
-    if (![fm fileExistsAtPath:std] && ![self.states[@"ryc_standard"][@"deleted"] boolValue]) {
-        [fm createDirectoryAtPath:[std stringByAppendingPathComponent:@"bridge"] withIntermediateDirectories:YES attributes:nil error:nil];
-        [fm createDirectoryAtPath:[std stringByAppendingPathComponent:@"script"] withIntermediateDirectories:YES attributes:nil error:nil];
-        [self writeSystemJSON:@{@"name":@"RyConsole标准包", @"description":@"随包内置的 JS 桥：帮助/身份/IOKit/网络/ObjC/syscall/UI/XPC 等标准能力。",
-                                @"version":@"1.0", @"builtin":@YES} toDir:std];
-        NSArray *bridges = @[@"bridge_help.js",@"bridge_info.js",@"bridge_iokit.js",@"bridge_net.js",
-                             @"bridge_objc.js",@"bridge_syscall.js",@"bridge_ui.js",@"bridge_xpc.js"];
-        for (NSString *b in bridges) [self copyBundledScript:b toDir:[std stringByAppendingPathComponent:@"bridge"]];
-        [self copyBundledScript:@"engine.js" toDir:[std stringByAppendingPathComponent:@"script"]];
-    }
-
 }
 
 - (void)writeSystemJSON:(NSDictionary *)j toDir:(NSString *)dir {
