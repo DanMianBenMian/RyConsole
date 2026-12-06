@@ -8,7 +8,7 @@
 //   primHelp("iokitMap")      → 单个桥完整说明（含参数范围/返回/常见错误）
 //   primErrors()              → 错误约定总说明（返回值形态 / 错误串格式 / kr 怎么读）
 //   primMissing()             → 还没做成自解释错误的桥（诚实清单）
-var HELP_VERSION = "bridge_help v1.6 (build 2026-12-06 · #26 PAC 句柄 + #27 回调 trampoline)";
+var HELP_VERSION = "bridge_help v1.7 (build 2026-12-06 · #28 callbackPop 回调内取真对象)";
 var BRIDGE_VERSION = "v1.2 (build 2026-12-05)";
 if (typeof RYC_BRIDGES === "undefined") { var RYC_BRIDGES = {}; }
 RYC_BRIDGES["bridge_help"] = BRIDGE_VERSION;
@@ -1048,6 +1048,11 @@ var PRIM_DOC = [
     ret: "State → {ok,handle,class,desc,count}；Drop → {ok,dropped}；Drain → {ok}",
     errs: "句柄无效 → {ok:false,error}",
     hint: "句柄表调试/清理。Drain 清空全表并释放保活对象——用完及时清，避免累积。" },
+  { cat: "回调", name: "callbackPopArm / callbackPop", sig: "callbackPopArm(on) / callbackPop()", err: "code",
+    args: [{ n: "on", t: "bool", r: "true=武装回调内 PopString；false=关闭" }],
+    ret: "Arm → {ok,armed}；Pop → {ok,pop:'0x…'}（读后自动清零）",
+    errs: "回调内未 pop 到对象 → {ok:false,error}",
+    hint: "V2.6.4 / 帖子 #28：CGPDFScanner 操作数栈只在回调体内有效，扫描结束就清空——原来回调外调 PopString 必得 0x0。用法：callbackPopArm(1) → SetCallback('Tj',cb) → Scan → callbackPop() 拿真 text 对象（+0x10 应为 TXTC）。默认关闭以保护 #27 直接 callPtr 假参测试（0x1111 传进 PopString 会崩）。callbackReset 会清 armed 与 pop。" },
 ];
 
 function _hpMatch(e, f) {
