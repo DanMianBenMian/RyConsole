@@ -8,7 +8,7 @@
 //   primHelp("iokitMap")      → 单个桥完整说明（含参数范围/返回/常见错误）
 //   primErrors()              → 错误约定总说明（返回值形态 / 错误串格式 / kr 怎么读）
 //   primMissing()             → 还没做成自解释错误的桥（诚实清单）
-var HELP_VERSION = "bridge_help v1.3 (build 2026-12-05 · 补 memAlloc/machMsg/OOL/iokitCallEx/syscall 文档)";
+var HELP_VERSION = "bridge_help v1.4 (build 2026-12-06 · 补 8 个元原语文档 hostInfo/sysctlByName/vmStat/dyldImages/iosurfaceGetValue/taskInfo/machPortInfo/procInfo)";
 var BRIDGE_VERSION = "v1.2 (build 2026-12-05)";
 if (typeof RYC_BRIDGES === "undefined") { var RYC_BRIDGES = {}; }
 RYC_BRIDGES["bridge_help"] = BRIDGE_VERSION;
@@ -332,7 +332,50 @@ var PRIM_DOC = [
     hint: "packRemove 彻底删除（内置包也不复活）；packImport 先解到临时目录+校验 system.json 再替换，失败不损坏已有包。安装后自动启用" },
   { cat: "桥", name: "primHelp / primErrors / primMissing", sig: "primHelp(过滤词?) / primErrors() / primMissing()", err: "ok",
     args: [{ n: "过滤词", t: "string", r: "可选；子串匹配（不区分大小写），如 \"iokit\" / \"surface\"" }],
-    ret: "本文档（字符串）", hint: "这就是你现在看的这份东西 —— 桥自带的说明书" }
+    ret: "本文档（字符串）", hint: "这就是你现在看的这份东西 —— 桥自带的说明书" },
+  // ---------- V2.6.1 补档：8 个元原语（闸门2 探针用，Ry-JB 帖子 #25）----------
+  { cat: "系统信息", name: "hostInfo", sig: "hostInfo()", err: "ok",
+    args: [],
+    ret: "{ok, maxCPUs, availCPUs, cpuType, cpuSubtype, memSize, physMem}",
+    errs: "host_info kr≠0 时 {ok:false,error:'host_info kr=0x…'}",
+    hint: "纯用户态查询（mach_host_self + HOST_BASIC_INFO），不构造内核数据、无 panic 风险。cpuType/cpuSubtype 是 mach 常量数值（A14 可对照 CPU_TYPE_ARM64）。" },
+  { cat: "系统信息", name: "sysctlByName", sig: "sysctlByName(oid)", err: "code",
+    args: [{ n: "oid", t: "string", r: "sysctl 名字，如 'kern.osversion' / 'hw.machine' / 'kern.production.version'" }],
+    ret: "文本 OID → {ok,string,size}；非 UTF-8 → {ok,b64,size}",
+    errs: "{ok:false,error:'sysctlbyname size failed' | 'sysctlbyname failed'}（OID 不存在/不可读）",
+    hint: "纯用户态 sysctlbyname，不构造内核数据。★已知：'kern.osversion' 在本固件返回 24A5370h。⚠ sysctlSock 类网络 OID 本固件实测走不通（已判死，见 PRIM_SIG_SUPPLEMENT_2026-12-06.md），别再试。" },
+  { cat: "系统信息", name: "vmStat", sig: "vmStat()", err: "ok",
+    args: [],
+    ret: "{ok, virtual, resident}（本进程 task_basic_info 的 virtual_size / resident_size，字节）",
+    errs: "task_info 失败 → {ok:false,error:'task_info failed'}",
+    hint: "纯用户态、只查自己进程（mach_task_self），不碰内核、无 panic 风险。要看别的进程用 taskInfo(port)。" },
+  { cat: "运行时", name: "dyldImages", sig: "dyldImages()", err: "ok",
+    args: [],
+    ret: "{ok, count, images:[{index,name,slide,header}]}；header 是 mach_header 的用户态地址数值",
+    errs: "无失败分支（_dyld_image_count 恒可用）",
+    hint: "纯用户态镜像清单（12-06 实测 1394 个，header 全在用户态）。★当「用户态基线」对照用：内核指针若落在这批 header 之外才是异常。别把 slide/header 当内核地址。" },
+  { cat: "IOKit", name: "iosurfaceGetValue", sig: "iosurfaceGetValue(handle, key)", err: "self",
+    args: [{ n: "handle", t: "number", r: "iosurfaceCreate() 返回的 surface 句柄" },
+           { n: "key", t: "string", r: "IOSurface 属性键（非空的 property name）" }],
+    ret: "IOSurfaceCopyValue 的结果转 JS 值（数字/字符串/Data→b64），成功带 ok",
+    errs: "未创建过 surface → error:'本进程还没创建过任何 surface'；句柄不在 registry → error 带句柄与提示；键不存在 → 原生错误信息",
+    hint: "C 层是参数守卫包装器（718B），会触发**内核构造属性数据返回**——是内核数据候选入口。⚠ 别传超大 key 或畸形句柄；先在已知合法 surface 上试探，参数守卫只挡空值不挡所有畸形组合。" },
+  { cat: "跨进程", name: "taskInfo", sig: "taskInfo(port, flavor?)", err: "code",
+    args: [{ n: "port", t: "number", r: "task port name（taskForPid() 拿）；必须 >0" },
+           { n: "flavor", t: "number", r: "可选，默认 TASK_BASIC_INFO(5)；其它 flavor 需自行确认结构大小是否匹配" }],
+    ret: "{ok, virtual_size, resident_size, user_time, system_time, suspend_count}",
+    errs: "task_info kr≠0 → {ok:false,error:'task_info kr=0x…'}（port 失效/无权限最常见）",
+    hint: "查**别的进程**用这个（vmStat 只查自己）。⚠ 非默认 flavor 时实现用 TASK_BASIC_INFO 结构接收，flavor 与结构大小不匹配可能读出垃圾或别内核拒绝——除非确知结构，否则省略 flavor。" },
+  { cat: "跨进程", name: "machPortInfo", sig: "machPortInfo(port)", err: "code",
+    args: [{ n: "port", t: "number", r: "本进程 mach port name（>0）" }],
+    ret: "{ok, maxqlen}（MACH_PORT_LIMITS_INFO 的 mpl_qlimit，即队列长度上限）",
+    errs: "mach_port_get_attributes kr≠0 → {ok:false,error:'mach_port_get_attributes kr=0x…'}",
+    hint: "只查 MACH_PORT_LIMITS_INFO（成员稳定），不构造内核数据。用于验证 port 是否有效/权限范围。⚠ 传任意数字可能命中别的 port name——只传自己持有的句柄。" },
+  { cat: "跨进程", name: "procInfo", sig: "procInfo(pid)", err: "code",
+    args: [{ n: "pid", t: "number", r: "进程 PID（>0）" }],
+    ret: "{ok, pid, ppid, uid, comm, stat, flag}（sysctl KERN_PROC_PID 的 kinfo_proc 摘要）",
+    errs: "sysctl 失败或 len=0 → {ok:false,error:'sysctl proc failed'}（PID 不存在/无权限）",
+    hint: "纯用户态 sysctl 查询，不构造内核数据。comm 是进程名，stat/flag 是 p_stat/p_flag 数值。⚠ 只查进程摘要，不做任何写操作。" },
 ];
 
 function _hpMatch(e, f) {
