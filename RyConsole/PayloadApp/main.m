@@ -44,6 +44,7 @@
 #import "RYResourcePack.h"        // V2.6.0：资源包系统
 #import "RYResourcePackVC.h"      // V2.6.1：资源包 UI
 #import "RYUpdateUI.h"            // V2.6.3：软件更新检查 / 横幅
+#import "RYBridgeExtras.h"         // V2.6.4：回调 trampoline + PAC 对象句柄
 @import UniformTypeIdentifiers;   // V2.5.0：dylib 文件选择器
 // iOS SDK 不提供 IOSurface 的 umbrella 头(IOSurface.h 是 macOS 布局)，
 // 这里自前向声明用到的 C API；符号仍由 IOSurface.framework 链接时提供(project.yml 已 -framework IOSurface)。
@@ -3437,6 +3438,7 @@ static void installPrimitives(JSContext *ctx) {
     // V2.6.0：元原语（compiled in，全能力域）—— 注册进 ctx 后自动进 __ry_gate 放行系统
     RYInstallMetaPrimitives(ctx);
     RYInstallMetaRuntime(ctx);
+    RYInstallBridgeExtras(ctx);   // V2.6.4：#27 回调 trampoline + #26 PAC 对象句柄
 ctx[@"runCommand"]=^NSString*(NSString *cmd){
                 FILE *fp=popen([cmd UTF8String],"r");
                 if(!fp) return @"[runCommand: popen failed]";
