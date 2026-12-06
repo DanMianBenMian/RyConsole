@@ -894,19 +894,27 @@ static UIButton *rySubRow(UIView *parent, NSString *title, NSString *icon, UICol
 // ===== V2.6.3：Autorun 全屏配置页（渐进式披露：端口/超时/保存）=====
 @interface RYAutorunPaneVC : UIViewController <UITextFieldDelegate>
 @property (nonatomic, weak) RYSettingsPane *host;
+@property (nonatomic, strong) UIView *contentView;   // safeArea 内容容器
 @end
 @implementation RYAutorunPaneVC
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = RY_BG;
     self.title = @"Autorun";
+    // ★ 修返回/标题冲突：保留自定义返回键（present 单 root 没有系统返回），
+    //   关键是 largeTitleDisplayMode=Never——大标题会把返回键挤到冲突位置。
+    //   与 RYSubPaneVC 完全一致的方案。
+    self.navigationItem.largeTitleDisplayMode = UINavigationItemLargeTitleDisplayModeNever;
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
-        initWithImage:[UIImage systemImageNamed:@"chevron.left"] style:UIBarButtonItemStylePlain
-        target:self action:@selector(back)];
+        initWithImage:[UIImage systemImageNamed:@"chevron.left"]
+        style:UIBarButtonItemStylePlain target:self action:@selector(back)];
     self.navigationItem.leftBarButtonItem.tintColor = RY_ACCENT;
+    // ★ 留安全区：内容加到 contentView，frame 按 safeAreaInsets 排
+    self.contentView = [[UIView alloc] init];
+    [self.view addSubview:self.contentView];
     CGFloat w = self.view.bounds.size.width;
-    UIView *p = ryPanel(self.view);
-    p.frame = CGRectMake(20, 40, w - 40, 150);
+    UIView *p = ryPanel(self.contentView);
+    p.frame = CGRectMake(20, 20, w - 40, 150);
     UILabel *l1 = ryLabel(@"Autorun 端口", 12.0f, RY_TEXT, NO);
     l1.frame = CGRectMake(14, 14, 180, 20); [p addSubview:l1];
     UITextField *pf = [[UITextField alloc] initWithFrame:CGRectMake(w - 170, 10, 100, 28)];
@@ -927,32 +935,13 @@ static UIButton *rySubRow(UIView *parent, NSString *title, NSString *icon, UICol
     [p addSubview:tf]; self.host.timeoutField = tf;
     UILabel *hint = ryLabel(@"端口改动需重启监听生效", 10.5f, RY_MUTED, NO);
     hint.frame = CGRectMake(14, 110, w - 68, 24); [p addSubview:hint];
-
-    // V2.6.4：安全边界卡（Autorun 监听 = 局域网无鉴权 HTTP，必须显式说明）
-    UIView *safeBox = [[UIView alloc] initWithFrame:CGRectMake(20, 208, w - 40, 118)];
-    safeBox.backgroundColor = [[UIColor systemOrangeColor] colorWithAlphaComponent:0.10f];
-    safeBox.layer.cornerRadius = 10;
-    safeBox.layer.borderColor = [[UIColor systemOrangeColor] colorWithAlphaComponent:0.35f].CGColor;
-    safeBox.layer.borderWidth = 0.8f;
-    [self.view addSubview:safeBox];
-    UIImageView *sh = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"hand.raised.fill"]];
-    sh.tintColor = [UIColor systemOrangeColor];
-    sh.frame = CGRectMake(12, 12, 20, 20);
-    [safeBox addSubview:sh];
-    UILabel *stitle = ryLabel(@"安全边界", 13.0f, [UIColor systemOrangeColor], NO);
-    stitle.font = ryUI(13.0f, UIFontWeightSemibold);
-    stitle.frame = CGRectMake(40, 11, w - 100, 22);
-    [safeBox addSubview:stitle];
-    UILabel *sbody = ryLabel(@"• 监听端口仅在【同一 Wi-Fi / 热点】内可达，HTTP 无鉴权\n"
-                             @"• 同网任何设备都能提交 JS 并在本机执行——只在你信任的网络开启\n"
-                             @"• 仅限【你本人拥有或已获授权】的设备研究使用；用完请关监听",
-                             10.5f, [UIColor labelColor], NO);
-    sbody.numberOfLines = 0;
-    sbody.frame = CGRectMake(12, 38, w - 64, 72);
-    [safeBox addSubview:sbody];
-
     UIButton *save = ryButton(@"保存", self.host, @selector(onSave));
-    save.frame = CGRectMake(20, 344, 120, 38); [self.view addSubview:save];
+    save.frame = CGRectMake(20, 186, 120, 38); [self.contentView addSubview:save];
+}
+- (void)viewDidLayoutSubviews {
+    [super viewDidLayoutSubviews];
+    UIEdgeInsets sa = self.view.safeAreaInsets;
+    self.contentView.frame = UIEdgeInsetsInsetRect(self.view.bounds, sa);
 }
 - (void)back {
     if (self.navigationController && self.navigationController.viewControllers.count > 1)
