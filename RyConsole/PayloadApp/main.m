@@ -43,6 +43,7 @@
 #import "RYMetaRuntime.h"         // V2.6.0：运行时元原语
 #import "RYResourcePack.h"        // V2.6.0：资源包系统
 #import "RYResourcePackVC.h"      // V2.6.1：资源包 UI
+#import "RYUpdateUI.h"            // V2.6.3：软件更新检查 / 横幅
 @import UniformTypeIdentifiers;   // V2.5.0：dylib 文件选择器
 // iOS SDK 不提供 IOSurface 的 umbrella 头(IOSurface.h 是 macOS 布局)，
 // 这里自前向声明用到的 C API；符号仍由 IOSurface.framework 链接时提供(project.yml 已 -framework IOSurface)。
@@ -5346,6 +5347,14 @@ UIViewController *RYMakeLegacyConsoleVC(void) {
     RYShellVC *shell = [[RYShellVC alloc] init];
     _window.rootViewController = shell;
     [_window makeKeyAndVisible];
+
+    // V2.6.3：每次启动检查一次软件更新（延迟 1.5s 让 UI 先稳定），有更新弹顶部液态玻璃横幅
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.5 * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
+        [RYUpdateChecker checkWithCompletion:^(RYUpdateInfo *info, NSString *error) {
+            if (!info || !info.hasUpdate) return;   // 检查失败/无更新 → 静默，不打扰
+            RYShowUpdateBannerIfNeeded(shell, info);
+        }];
+    });
     return YES;
 }
 
