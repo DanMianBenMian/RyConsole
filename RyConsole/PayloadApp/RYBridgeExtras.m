@@ -5,6 +5,7 @@
 #import <Foundation/Foundation.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
+#import <dlfcn.h>
 
 #pragma mark - ============================================================
 #pragma mark #27 通用 C 回调 trampoline（发布 #27）
@@ -15,10 +16,35 @@
 static volatile uintptr_t g_cb_slots[8] = {0};
 static volatile uint64_t g_cb_fired = 0;
 
+// #28：回调内 PopString（← 帖子 #28，CGPDF 内容流真对象唯一入口）
+// ★ 默认关闭（armed=0）：#27 的直接 callPtr 测试会传假参 0x1111，
+//   此时调 CGPDFScannerPopString 必崩。CGPDF 场景先 callbackPopArm() 再 Scan。
+static volatile uintptr_t g_cb_pop = 0;
+static volatile int g_cb_pop_armed = 0;
+typedef bool (*ryPopStringFn)(void *scanner, void **outString);
+static ryPopStringFn ryCGPDFPopString(void) {
+    static ryPopStringFn fn = NULL;
+    static int tried = 0;
+    if (!tried) {
+        tried = 1;
+        void *h = dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY);
+        if (h) fn = (ryPopStringFn)dlsym(h, "CGPDFScannerPopString");
+    }
+    return fn;
+}
+
 static void ryGenericCallback(uintptr_t a0, uintptr_t a1, uintptr_t a2, uintptr_t a3,
                               uintptr_t a4, uintptr_t a5, uintptr_t a6, uintptr_t a7) {
     g_cb_slots[0] = a0; g_cb_slots[1] = a1; g_cb_slots[2] = a2; g_cb_slots[3] = a3;
     g_cb_slots[4] = a4; g_cb_slots[5] = a5; g_cb_slots[6] = a6; g_cb_slots[7] = a7;
+    // ★ 回调内 pop：操作数栈只在此刻有效，扫描完就清空
+    if (g_cb_pop_armed && a0 > 0x100000000ULL) {   // 门禁：挡住直接 callPtr 传的假小整数
+        ryPopStringFn pop = ryCGPDFPopString();
+        if (pop) {
+            void *str_ref = NULL;
+            if (pop((void *)a0, &str_ref) && str_ref) g_cb_pop = (uintptr_t)str_ref;
+        }
+    }
     __sync_fetch_and_add(&g_cb_fired, 1);
 }
 static NSString *ryHex(uintptr_t p) { return [NSString stringWithFormat:@"0x%016llx", (unsigned long long)p]; }
@@ -91,7 +117,21 @@ void RYInstallBridgeExtras(JSContext *ctx) {
     ctx[@"callbackReset"] = ^NSDictionary *(void) {
         for (int i = 0; i < 8; i++) g_cb_slots[i] = 0;
         g_cb_fired = 0;
+        g_cb_pop = 0;
+        g_cb_pop_armed = 0;
         return @{@"ok":@YES};
+    };
+    // #28：arm 后才在回调内 PopString（保护 #27 假参测试不崩）
+    ctx[@"callbackPopArm"] = ^NSDictionary *(NSNumber *on) {
+        g_cb_pop_armed = [on boolValue] ? 1 : 0;
+        g_cb_pop = 0;
+        return @{@"ok":@YES, @"armed":@(g_cb_pop_armed)};
+    };
+    // 读回回调内 pop 到的真对象地址（读后自动清零）
+    ctx[@"callbackPop"] = ^NSDictionary *(void) {
+        uintptr_t p = g_cb_pop;
+        g_cb_pop = 0;
+        return p ? @{@"ok":@YES, @"pop":ryHex(p)} : @{@"ok":@NO, @"error":@"回调内未 pop 到对象（先 callbackPopArm(1) 并跑 CGPDF 扫描）"};
     };
 
     // ---------- #26 PAC 对象句柄 ----------
