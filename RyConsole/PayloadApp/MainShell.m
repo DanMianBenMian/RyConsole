@@ -7,6 +7,7 @@
 //  设置   ：端口、超时、清空日志、免责声明、经典界面入口
 //
 
+#import "RYUpdateUI.h"
 #import "MainShell.h"
 #import "RySecurityPane.h"
 #import "AutorunServer.h"
@@ -859,6 +860,83 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
 @end
 
 // ---------- 二级页面容器 ----------
+// ===== V2.6.3：统一的二级页设置风格行（图标方块 + 标题 + 右箭头）=====
+static UIButton *rySubRow(UIView *parent, NSString *title, NSString *icon, UIColor *tint,
+                          id target, SEL action, CGFloat y, CGFloat w) {
+    UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
+    b.frame = CGRectMake(20, y, w - 40, 48);
+    b.backgroundColor = RY_PANEL;
+    b.layer.cornerRadius = 12;
+    b.layer.borderWidth = 0.5f;
+    b.layer.borderColor = RY_BORDER.CGColor;
+    b.clipsToBounds = YES;
+    UIView *box = [[UIView alloc] initWithFrame:CGRectMake(12, 9.5, 29, 29)];
+    box.backgroundColor = [tint colorWithAlphaComponent:0.20f];
+    box.layer.cornerRadius = 7;
+    box.userInteractionEnabled = NO;
+    UIImageSymbolConfiguration *sc = [UIImageSymbolConfiguration configurationWithPointSize:17 weight:UIImageSymbolWeightMedium];
+    UIImageView *iv = [[UIImageView alloc] initWithImage:[[UIImage systemImageNamed:icon] imageWithConfiguration:sc]];
+    iv.tintColor = tint; iv.contentMode = UIViewContentModeCenter; iv.frame = box.bounds;
+    [box addSubview:iv]; [b addSubview:box];
+    UILabel *t = ryLabel(title, 13.5f, RY_TEXT, NO);
+    t.frame = CGRectMake(53, 12, w - 130, 24);
+    t.userInteractionEnabled = NO;
+    [b addSubview:t];
+    UIImageView *chev = [[UIImageView alloc] initWithImage:[UIImage systemImageNamed:@"chevron.right"]];
+    chev.tintColor = RY_MUTED;
+    chev.frame = CGRectMake(w - 40 - 26, 18, 12, 12);
+    [b addSubview:chev];
+    [b addTarget:target action:action forControlEvents:UIControlEventTouchUpInside];
+    if (parent) [parent addSubview:b];
+    return b;
+}
+
+// ===== V2.6.3：Autorun 全屏配置页（渐进式披露：端口/超时/保存）=====
+@interface RYAutorunPaneVC : UIViewController <UITextFieldDelegate>
+@property (nonatomic, weak) RYSettingsPane *host;
+@end
+@implementation RYAutorunPaneVC
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = RY_BG;
+    self.title = @"Autorun";
+    self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc]
+        initWithImage:[UIImage systemImageNamed:@"chevron.left"] style:UIBarButtonItemStylePlain
+        target:self action:@selector(back)];
+    self.navigationItem.leftBarButtonItem.tintColor = RY_ACCENT;
+    CGFloat w = self.view.bounds.size.width;
+    UIView *p = ryPanel(self.view);
+    p.frame = CGRectMake(20, 40, w - 40, 150);
+    UILabel *l1 = ryLabel(@"Autorun 端口", 12.0f, RY_TEXT, NO);
+    l1.frame = CGRectMake(14, 14, 180, 20); [p addSubview:l1];
+    UITextField *pf = [[UITextField alloc] initWithFrame:CGRectMake(w - 170, 10, 100, 28)];
+    pf.keyboardType = UIKeyboardTypeNumberPad; pf.font = ryMono(13.0f); pf.textColor = RY_TEXT;
+    pf.backgroundColor = RY_PANEL2; pf.layer.borderColor = RY_BORDER.CGColor;
+    pf.layer.borderWidth = 0.5f; pf.layer.cornerRadius = 6; pf.textAlignment = NSTextAlignmentCenter;
+    NSInteger sp = [[NSUserDefaults standardUserDefaults] integerForKey:@"ryc_port"];
+    pf.text = [NSString stringWithFormat:@"%d", sp > 0 ? (int)sp : 8899];
+    [p addSubview:pf]; self.host.portField = pf;
+    UILabel *l2 = ryLabel(@"默认执行超时 (ms)", 12.0f, RY_TEXT, NO);
+    l2.frame = CGRectMake(14, 62, 180, 20); [p addSubview:l2];
+    UITextField *tf = [[UITextField alloc] initWithFrame:CGRectMake(w - 170, 58, 100, 28)];
+    tf.keyboardType = UIKeyboardTypeNumberPad; tf.font = ryMono(13.0f); tf.textColor = RY_TEXT;
+    tf.backgroundColor = RY_PANEL2; tf.layer.borderColor = RY_BORDER.CGColor;
+    tf.layer.borderWidth = 0.5f; tf.layer.cornerRadius = 6; tf.textAlignment = NSTextAlignmentCenter;
+    NSInteger stt = [[NSUserDefaults standardUserDefaults] integerForKey:@"ryc_timeout_ms"];
+    tf.text = [NSString stringWithFormat:@"%d", stt > 0 ? (int)stt : 15000];
+    [p addSubview:tf]; self.host.timeoutField = tf;
+    UILabel *hint = ryLabel(@"端口改动需重启监听生效", 10.5f, RY_MUTED, NO);
+    hint.frame = CGRectMake(14, 110, w - 68, 24); [p addSubview:hint];
+    UIButton *save = ryButton(@"保存", self.host, @selector(onSave));
+    save.frame = CGRectMake(20, 210, 120, 38); [self.view addSubview:save];
+}
+- (void)back {
+    if (self.navigationController && self.navigationController.viewControllers.count > 1)
+        [self.navigationController popViewControllerAnimated:YES];
+    else [self dismissViewControllerAnimated:YES completion:nil];
+}
+@end
+
 @implementation RYSubPaneVC
 - (void)viewDidLoad {
     [super viewDidLoad];
@@ -994,59 +1072,48 @@ extern NSString *RYRemoteDrainLogs(void);   // build66：远程核心事件日�
 // ---------- 二级页：通用（端口/超时/保存）----------
 - (void)buildCommonPane:(RYSubPaneVC *)vc {
     CGFloat w = vc.view.bounds.size.width;
-    UIView *p = ryPanel(vc.contentView);
-    p.frame = CGRectMake(20, 20, w - 40, 150);
-    UILabel *l1 = ryLabel(@"Autorun 端口", 12.0f, RY_TEXT, NO);
-    l1.frame = CGRectMake(14, 14, 180, 20); [p addSubview:l1];
-    self.portField = [[UITextField alloc] initWithFrame:CGRectMake(w - 150, 10, 100, 28)];
-    self.portField.keyboardType = UIKeyboardTypeNumberPad;
-    self.portField.font = ryMono(13.0f); self.portField.textColor = RY_TEXT;
-    self.portField.backgroundColor = RY_PANEL2;
-    self.portField.layer.borderColor = RY_BORDER.CGColor;
-    self.portField.layer.borderWidth = 0.5f; self.portField.layer.cornerRadius = 6;
-    self.portField.textAlignment = NSTextAlignmentCenter;
-    NSInteger sp = [[NSUserDefaults standardUserDefaults] integerForKey:@"ryc_port"];
-    self.portField.text = [NSString stringWithFormat:@"%d", sp > 0 ? (int)sp : 8899];
-    [p addSubview:self.portField];
-    UILabel *l2 = ryLabel(@"默认执行超时 (ms)", 12.0f, RY_TEXT, NO);
-    l2.frame = CGRectMake(14, 62, 180, 20); [p addSubview:l2];
-    self.timeoutField = [[UITextField alloc] initWithFrame:CGRectMake(w - 150, 58, 100, 28)];
-    self.timeoutField.keyboardType = UIKeyboardTypeNumberPad;
-    self.timeoutField.font = ryMono(13.0f); self.timeoutField.textColor = RY_TEXT;
-    self.timeoutField.backgroundColor = RY_PANEL2;
-    self.timeoutField.layer.borderColor = RY_BORDER.CGColor;
-    self.timeoutField.layer.borderWidth = 0.5f; self.timeoutField.layer.cornerRadius = 6;
-    self.timeoutField.textAlignment = NSTextAlignmentCenter;
-    NSInteger st = [[NSUserDefaults standardUserDefaults] integerForKey:@"ryc_timeout_ms"];
-    self.timeoutField.text = [NSString stringWithFormat:@"%d", st > 0 ? (int)st : 15000];
-    [p addSubview:self.timeoutField];
-    UILabel *hint = ryLabel(@"改完点「保存」；端口改动需重启监听生效", 10.5f, RY_MUTED, NO);
-    hint.frame = CGRectMake(14, 110, w - 68, 24); [p addSubview:hint];
-    UIButton *save = ryButton(@"保存", self, @selector(onSave));
-    save.frame = CGRectMake(20, 186, 100, 34); [vc.contentView addSubview:save];
+    rySubRow(vc.contentView, @"Autorun", @"waveform.path.ecg", [UIColor systemBlueColor],
+             self, @selector(openAutorunPane), 20, w);
+    rySubRow(vc.contentView, @"软件更新", @"arrow.up.circle", [UIColor systemIndigoColor],
+             self, @selector(openSoftwareUpdate), 80, w);
+}
+- (void)openAutorunPane {
+    RYAutorunPaneVC *vc = [RYAutorunPaneVC new];
+    vc.host = self;
+    UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:vc];
+    nav.modalPresentationStyle = UIModalPresentationFullScreen;
+    [[self ry_topVC] presentViewController:nav animated:YES completion:nil];
+}
+- (void)openSoftwareUpdate {
+    RYPresentSoftwareUpdate([self ry_topVC]);
+}
+- (void)openChangelog {
+    RYPresentChangelog([self ry_topVC]);
 }
 
 // ---------- 二级页：证书（双态按钮）----------
 // ---------- 二级页：维护 ----------
 - (void)buildMaintPane:(RYSubPaneVC *)vc {
     CGFloat w = vc.view.bounds.size.width;
-    UIButton *clear = ryButton(@"清空 Autorun 日志", self, @selector(onClearLog));
-    clear.frame = CGRectMake(20, 24, MIN(w - 40, 260), 38); [vc.contentView addSubview:clear];
-    UIButton *legacy = ryButton(@"经典界面（旧版控制台）", self, @selector(onLegacy));
-    legacy.frame = CGRectMake(20, 72, MIN(w - 40, 260), 38); [vc.contentView addSubview:legacy];
+    rySubRow(vc.contentView, @"清空 Autorun 日志", @"trash", [UIColor systemRedColor],
+             self, @selector(onClearLog), 20, w);
+    rySubRow(vc.contentView, @"经典界面（旧版控制台）", @"rectangle.on.rectangle", [UIColor systemGrayColor],
+             self, @selector(onLegacy), 80, w);
 }
 
 // ---------- 二级页：关于 ----------
 - (void)buildAboutPane:(RYSubPaneVC *)vc {
     CGFloat w = vc.view.bounds.size.width;
-    UIButton *disc = ryButton(@"免责声明 / 使用条款", self, @selector(onDisclaimer));
-    disc.frame = CGRectMake(20, 24, MIN(w - 40, 240), 38); [vc.contentView addSubview:disc];
+    rySubRow(vc.contentView, @"更新日志", @"doc.text", [UIColor systemBlueColor],
+             self, @selector(openChangelog), 20, w);
+    rySubRow(vc.contentView, @"免责声明 / 使用条款", @"hand.raised", [UIColor systemOrangeColor],
+             self, @selector(onDisclaimer), 80, w);
     UILabel *about = ryLabel(@"RyConsole · 个人安全研究工具\n本应用含 AI 生成内容（Ryan / Hy3）\n仅供自有设备研究使用", 11.0f, RY_MUTED, NO);
-    about.numberOfLines = 3; about.frame = CGRectMake(20, 80, w - 40, 60); [vc.contentView addSubview:about];
+    about.numberOfLines = 3; about.frame = CGRectMake(20, 148, w - 40, 60); [vc.contentView addSubview:about];
     NSString *sv = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
     NSString *bv = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"?";
     UILabel *ver = ryLabel([NSString stringWithFormat:@"v%@ (%@)", sv, bv], 11.0f, RY_MUTED, YES);
-    ver.frame = CGRectMake(20, 148, w - 40, 20); [vc.contentView addSubview:ver];
+    ver.frame = CGRectMake(20, 216, w - 40, 20); [vc.contentView addSubview:ver];
 }
 
 - (void)onSave {
