@@ -8,7 +8,7 @@
 //   primHelp("iokitMap")      → 单个桥完整说明（含参数范围/返回/常见错误）
 //   primErrors()              → 错误约定总说明（返回值形态 / 错误串格式 / kr 怎么读）
 //   primMissing()             → 还没做成自解释错误的桥（诚实清单）
-var HELP_VERSION = "bridge_help v1.8 (build 2026-12-07 · callPtr 返回值剥 PAC 保活)";
+var HELP_VERSION = "bridge_help v1.9 (build 2026-12-07 · callPtr void opts 回归修复)";
 var BRIDGE_VERSION = "v1.2 (build 2026-12-05)";
 if (typeof RYC_BRIDGES === "undefined") { var RYC_BRIDGES = {}; }
 RYC_BRIDGES["bridge_help"] = BRIDGE_VERSION;
@@ -126,7 +126,7 @@ var PRIM_DOC = [
   { cat: "FFI", name: "callPtr", sig: "callPtr(addrHex, args?, opts?)", err: "self",
     args: [{ n: "addrHex", t: "string", r: "函数地址 0x…（dlsymAddr/symResolve 给的；会先做可读性体检）" },
            { n: "args", t: "array", r: "≤16 个：number=位槽 / string=C 字符串 / {hex}=原始指针 / {buf:n} 或 {str:..}=可写缓冲(内容按 base64 回传 out.bufN) / null=NULL" },
-           { n: "opts", t: "object", r: "可选；{bufSize:n} 设 {buf:true} 未指大小时的默认（1024，上限 65536）" }],
+           { n: "opts", t: "object", r: "可选；{bufSize:n} 设 {buf:true} 未指大小时的默认（1024，上限 65536）；{void:true} 或 {keep:false} 跳过返回值保活（void 函数必加，否则 x0 残留值会被当对象 retain 而挂起）" }],
     ret: "{ok:true, value:\"0x…\", ret:number, out?:{buf0:base64}}   value=x0 按 uintptr_t 转 hex；ret 是同值十进制",
     errs: "[callPtr error] 地址不可读 / too many args (>16) / buf alloc failed / exception …",
     hint: "★ 红线：只支持整型·指针返回，float/struct 不适用；调用未知函数可能崩（crashGuard 会拦成 guarded:true，内核 panic 拦不住）。例：callPtr(dlsymAddr(0,'strlen').addr,['hello']) 期望 value=\"0x5\"。★ V2.6.6：返回值若是 CF/ObjC 对象（如 CFStringCreateWithCString），会**先剥 PAC 签名再保活**到本轮 eval 结束——之前未保活导致对象被 JSC drain，下一次 {hex:...} 传参命中野指针、CFDictionarySetValue 内部 hash/retain 野指针卡死（帖 #29 真因）。标量返回值自动跳过，不受影响。" },
