@@ -18,6 +18,7 @@
 #import <IOKit/IOKitLib.h>
 #import <sys/sysctl.h>
 #import <mach/mach_time.h>
+#import <ptrauth.h>                    // V2.6.6：callPtr 返回值剥 PAC 签名后保活
 #import <dlfcn.h>
 #import <objc/runtime.h>
 #import <objc/message.h>
@@ -1922,6 +1923,20 @@ static inline void objcLiveHandleDrain(void) {
     if (g_objcLiveHandles) [g_objcLiveHandles removeAllObjects];  // 释放本轮 eval 所有保活对象
 }
 
+// ★ V2.6.6：callPtr 返回值保活专用——先剥 PAC 签名再走 objcLiveHandleRetain 的门禁。
+//   背景：callPtr 把目标 cast 成 uintptr_t(*)(...) 调用，编译器视返回为标量、不做 PAC strip，
+//   于是 CFStringCreateWithCString 等返回的 CF/ObjC 对象地址是**带签名**的（高位非零）。
+//   而 objcLiveHandleRetain 的门禁 `p>>47 != 0` 会把这类地址当成 tagged/内核地址直接跳过，
+//   保活失效 → 对象被 JSC drain → 下次 {hex:...} 传参命中野指针（帖子 #29 真因）。
+//   objc_msgSendNative 返回值编译器已 strip，故原函数不改；这里只给 callPtr 多一步剥离。
+static inline void objcLiveHandleRetainMaybeSigned(uintptr_t p) {
+    if (!p || p == (uintptr_t)-1) return;
+#if __has_feature(ptrauth_calls) && defined(__arm64e__)
+    p = (uintptr_t)ptrauth_strip((void *)p, ptrauth_key_asia);   // 剥 A 键签名（对象返回常用键）
+#endif
+    objcLiveHandleRetain(p);   // 复用原有三道门禁 + vm_read 可读性探测
+}
+
 static NSString *objcGetClassNative(NSString *name) {
     if (![name isKindOfClass:[NSString class]] || !name.length) return @"0x0000000000000000";
     return objcHexFromPtr((uintptr_t)objc_getClass([name UTF8String]));
@@ -2249,6 +2264,14 @@ static NSString *callPtrCommon(NSString *addrHex, NSArray *args, NSDictionary *o
                            (unsigned long long)(uintptr_t)p];
     }
     for (NSValue *bv in inbufs) free([bv pointerValue]);
+
+    // ★ V2.6.6 修复（帖子 #29 真因）：callPtr 返回值纳入 V2.4.33 的对象存活表。
+    //   机制源自 V2.4.33（objcMsgSendNative/xpcSend 早已有此保活），本次 V2.6.6 才给 callPtr 补上——
+    //   此前 callPtr 返回的 CFString 等 autoreleased 对象在 JSC drain 后即悬垂，
+    //   下一次 {hex:...} 传参命中野指针 → CFDictionarySetValue 内部 hash/retain 卡死（非崩溃故 crashGuard 不触发）。
+    //   objcLiveHandleRetain 内置三道门禁（高位非零/未 8 对齐/vm_read 不可读）会自动跳过标量返回值，
+    //   只保活真堆对象，因此 strlen=5 / kr=0 / fd=3 这类标量不受影响。
+    objcLiveHandleRetainMaybeSigned(r);   // V2.6.6：先剥 PAC 签名再保活（-1 哨兵内部跳过）
 
     // V2.4.29：统一补 ret 别名（十进制整数，便于 JS 侧 krWhy(res.ret) / 数值比较，避免只靠 "value" hex 串误读）。
     // 失败时 r==-1 的有符号即为 -1，与 errno 语义一致；正常返回值/指针地址按有符号回显（用户态地址高位为 0，不会变负）。
