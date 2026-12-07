@@ -2271,7 +2271,16 @@ static NSString *callPtrCommon(NSString *addrHex, NSArray *args, NSDictionary *o
     //   下一次 {hex:...} 传参命中野指针 → CFDictionarySetValue 内部 hash/retain 卡死（非崩溃故 crashGuard 不触发）。
     //   objcLiveHandleRetain 内置三道门禁（高位非零/未 8 对齐/vm_read 不可读）会自动跳过标量返回值，
     //   只保活真堆对象，因此 strlen=5 / kr=0 / fd=3 这类标量不受影响。
-    objcLiveHandleRetainMaybeSigned(r);   // V2.6.6：先剥 PAC 签名再保活（-1 哨兵内部跳过）
+    // ★ V2.6.7 回归修复（帖子 #29 回帖 #50）：void 返回函数的 x0 是未定义残留值，
+    //   对它做 strip+retain 会把垃圾当对象 → CFDictionarySetValue/RemoveAllValues 等
+    //   void API 稳定挂起（非崩溃，crashGuard 不触发）。JS 侧拿不到函数签名元数据，
+    //   由调用方显式标注：opts {void:true} 或 {keep:false} 跳过返回值保活。
+    //   默认仍保活（V2.6.6 的 #29 修复保持），需对象返回的老脚本不用改。
+    BOOL skipRetain = NO;
+    if ([opts isKindOfClass:[NSDictionary class]]) {
+        skipRetain = [opts[@"void"] boolValue] || (opts[@"keep"] && ![opts[@"keep"] boolValue]);
+    }
+    if (!skipRetain) objcLiveHandleRetainMaybeSigned(r);   // V2.6.6：先剥 PAC 签名再保活（-1 哨兵内部跳过）
 
     // V2.4.29：统一补 ret 别名（十进制整数，便于 JS 侧 krWhy(res.ret) / 数值比较，避免只靠 "value" hex 串误读）。
     // 失败时 r==-1 的有符号即为 -1，与 errno 语义一致；正常返回值/指针地址按有符号回显（用户态地址高位为 0，不会变负）。
