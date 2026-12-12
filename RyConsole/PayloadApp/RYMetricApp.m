@@ -116,18 +116,30 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     container.view.backgroundColor = [UIColor systemBackgroundColor];
     UIViewController *hosting = s.createVC();
     [container addChildViewController:hosting];
-    hosting.view.frame = CGRectMake(0, 50, container.view.bounds.size.width, container.view.bounds.size.height - 50);
-    hosting.view.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    // ★ 用 Auto Layout（view.bounds 此时为 0，手动 frame 会导致内容丢失/GUI 空白）
+    hosting.view.translatesAutoresizingMaskIntoConstraints = NO;
     [container.view addSubview:hosting.view];
+    [NSLayoutConstraint activateConstraints:@[
+        [hosting.view.topAnchor constraintEqualToAnchor:container.view.topAnchor constant:50],
+        [hosting.view.leadingAnchor constraintEqualToAnchor:container.view.leadingAnchor],
+        [hosting.view.trailingAnchor constraintEqualToAnchor:container.view.trailingAnchor],
+        [hosting.view.bottomAnchor constraintEqualToAnchor:container.view.bottomAnchor],
+    ]];
     [hosting didMoveToParentViewController:container];
 
-    UIView *bar = [[UIView alloc] initWithFrame:CGRectMake(0, 0, container.view.bounds.size.width, 50)];
-    bar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    UIView *bar = [UIView new];
+    bar.translatesAutoresizingMaskIntoConstraints = NO;
     bar.backgroundColor = [UIColor clearColor];
     UIBlurEffect *blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
     UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:blur];
-    glass.frame = bar.bounds; glass.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+    glass.translatesAutoresizingMaskIntoConstraints = NO;
     [bar addSubview:glass];
+    [NSLayoutConstraint activateConstraints:@[
+        [glass.topAnchor constraintEqualToAnchor:bar.topAnchor],
+        [glass.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor],
+        [glass.trailingAnchor constraintEqualToAnchor:bar.trailingAnchor],
+        [glass.bottomAnchor constraintEqualToAnchor:bar.bottomAnchor],
+    ]];
 
     // 标题居中（约束，不用 center 赋值——修 iPhone 下不可见）
     UILabel *title = [[UILabel alloc] init];
@@ -164,6 +176,12 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
         ]];
     }
     [container.view addSubview:bar];
+    [NSLayoutConstraint activateConstraints:@[
+        [bar.topAnchor constraintEqualToAnchor:container.view.topAnchor],
+        [bar.leadingAnchor constraintEqualToAnchor:container.view.leadingAnchor],
+        [bar.trailingAnchor constraintEqualToAnchor:container.view.trailingAnchor],
+        [bar.heightAnchor constraintEqualToConstant:50],
+    ]];
     return container;
 }
 
@@ -212,7 +230,6 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     [self animateMinimize:s.window completion:^{
         s.window.hidden = YES; s.background = YES;
         [self refreshSwitcherBar];
-        [self toast:@"点屏幕右侧小白条打开多任务菜单"];
     }];
 }
 - (void)closeApp:(NSString *)key {
@@ -243,44 +260,75 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     return c ? [NSString stringWithUTF8String:c] : @"{\"ok\":false,\"error\":\"null-json\"}";
 }
 
-#pragma mark - 动画
+#pragma mark - 动画（0.6s 非线性）
+// 白条中心点（打开/最小化动画的起止位置）
+- (CGPoint)barCenter {
+    CGRect b = [UIScreen mainScreen].bounds;
+    return CGPointMake(CGRectGetMaxX(b) - 14, CGRectGetMidY(b));
+}
 - (void)animateOpen:(UIWindow *)w {
-    w.alpha = 0; w.transform = CGAffineTransformMakeTranslation(0, 40);
-    [UIView animateWithDuration:0.32 delay:0 usingSpringWithDamping:0.85 initialSpringVelocity:0.6
+    // 从小白条位置飞出 → 全屏（0.6s 非线性 spring）
+    CGPoint bc = [self barCenter];
+    CGPoint sc = CGPointMake(w.bounds.size.width / 2, w.bounds.size.height / 2);
+    CGFloat tx = bc.x - sc.x, ty = bc.y - sc.y;
+    w.alpha = 0;
+    w.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.04, 0.04),
+                                          CGAffineTransformMakeTranslation(tx, ty));
+    [UIView animateWithDuration:0.6 delay:0 usingSpringWithDamping:0.72 initialSpringVelocity:0.5
                         options:UIViewAnimationOptionCurveEaseOut animations:^{
         w.alpha = 1; w.transform = CGAffineTransformIdentity;
     } completion:nil];
 }
 - (void)animateRestore:(UIWindow *)w {
-    w.alpha = 0.4; w.transform = CGAffineTransformMakeScale(0.96, 0.96);
-    [UIView animateWithDuration:0.28 animations:^{ w.alpha = 1; w.transform = CGAffineTransformIdentity; }];
+    // 恢复：同打开，从白条飞出（0.6s）
+    [self animateOpen:w];
 }
 - (void)animateMinimize:(UIWindow *)w completion:(void (^)(void))done {
-    [UIView animateWithDuration:0.28 animations:^{
-        w.alpha = 0; w.transform = CGAffineTransformMakeScale(0.82, 0.82);
+    // 从全屏飞入小白条（0.6s 非线性 easeIn）
+    CGPoint bc = [self barCenter];
+    CGPoint sc = CGPointMake(w.bounds.size.width / 2, w.bounds.size.height / 2);
+    CGFloat tx = bc.x - sc.x, ty = bc.y - sc.y;
+    [UIView animateWithDuration:0.6 delay:0 usingSpringWithDamping:0.85 initialSpringVelocity:0.3
+                        options:UIViewAnimationOptionCurveEaseIn animations:^{
+        w.alpha = 0;
+        w.transform = CGAffineTransformConcat(CGAffineTransformMakeScale(0.04, 0.04),
+                                              CGAffineTransformMakeTranslation(tx, ty));
     } completion:^(BOOL f) { w.transform = CGAffineTransformIdentity; if (done) done(); }];
 }
 - (void)animateClose:(UIWindow *)w completion:(void (^)(void))done {
-    [UIView animateWithDuration:0.24 animations:^{
-        w.alpha = 0; w.transform = CGAffineTransformMakeTranslation(0, 60);
+    // 向中间收紧渐隐（0.6s 非线性）
+    [UIView animateWithDuration:0.6 delay:0 usingSpringWithDamping:0.9 initialSpringVelocity:0.4
+                        options:UIViewAnimationOptionCurveEaseInOut animations:^{
+        w.alpha = 0; w.transform = CGAffineTransformMakeScale(0.45, 0.45);
     } completion:^(BOOL f) { if (done) done(); }];
 }
 
-#pragma mark - 右侧小白条（仅后台时显示）
+#pragma mark - 右侧小白条（有 App 打开时显示；iPhone 隐藏）
 - (void)refreshSwitcherBar {
-    if ([self backgroundedKeys].count == 0) { [self hideSwitcherBar]; return; }
+    // ★ iPhone 不显示白条（无多任务场景）
+    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPhone) { [self hideSwitcherBar]; return; }
+    // ★ 有前台或后台 App 就显示（除了 RyConsole 本身——sessions 只含内嵌 App）
+    if (self.sessions.count == 0) { [self hideSwitcherBar]; return; }
     if (self.barWindow) return;
-    CGFloat w = 8, h = 120;
-    UIWindow *bw = [[UIWindow alloc] initWithFrame:CGRectMake([UIScreen mainScreen].bounds.size.width - w,
-        [UIScreen mainScreen].bounds.size.height / 2 - h / 2, w, h)];
+    CGRect sb = [UIScreen mainScreen].bounds;
+    // 触发区加宽到 28pt（肉眼白条仍 8pt，居中），高度 160
+    CGFloat touchW = 28, h = 160;
+    UIWindow *bw = [[UIWindow alloc] initWithFrame:CGRectMake(CGRectGetMaxX(sb) - touchW,
+        CGRectGetMidY(sb) - h / 2, touchW, h)];
     bw.windowLevel = UIWindowLevelAlert + 1;
     UIViewController *vc = [UIViewController new];
-    UIView *v = [[UIView alloc] initWithFrame:bw.bounds];
+    vc.view.backgroundColor = [UIColor clearColor];
+    // 视觉白条：8pt 宽，贴在触发区右缘
+    UIView *v = [[UIView alloc] initWithFrame:CGRectMake(touchW - 8, 20, 8, h - 40)];
     v.backgroundColor = [UIColor colorWithWhite:1.0 alpha:0.75];
     v.layer.cornerRadius = 4;
     v.layer.shadowColor = [UIColor blackColor].CGColor; v.layer.shadowOpacity = 0.3; v.layer.shadowRadius = 6;
     [vc.view addSubview:v];
-    [v addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(onBarTap)]];
+    // 整块触发区都可点（透明 view 覆盖）
+    UIView *hit = [[UIView alloc] initWithFrame:bw.bounds];
+    hit.backgroundColor = [UIColor clearColor];
+    [hit addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(onBarTap)]];
+    [vc.view addSubview:hit];
     bw.rootViewController = vc; bw.hidden = NO;
     self.barWindow = bw;
 }
@@ -289,60 +337,63 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
 }
 - (void)onBarTap { [self showTaskSwitcherFrom:self.presenter]; }
 
-#pragma mark - 多任务菜单（居中横向，图标+名称）
+#pragma mark - 多任务菜单（纵向、贴近白条）
 - (void)showTaskSwitcherFrom:(UIViewController *)from {
     if (from) self.presenter = from;
     if (self.switcherWindow && !self.switcherWindow.hidden) return;
-    UIWindow *w = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    CGRect sb = [UIScreen mainScreen].bounds;
+    UIWindow *w = [[UIWindow alloc] initWithFrame:sb];
     w.windowLevel = UIWindowLevelAlert + 2;
     UIViewController *vc = [UIViewController new];
-    vc.view.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.45];
-    CGFloat sw = [UIScreen mainScreen].bounds.size.width;
-    UIView *panel = [[UIView alloc] initWithFrame:CGRectMake(0, 0, MIN(sw - 40, 560), 220)];
-    panel.center = vc.view.center;
-    panel.backgroundColor = [UIColor secondarySystemBackgroundColor];
-    panel.layer.cornerRadius = 24;
-    panel.layer.shadowColor = [UIColor blackColor].CGColor; panel.layer.shadowOpacity = 0.35; panel.layer.shadowRadius = 20;
-    [vc.view addSubview:panel];
-    UILabel *h = [[UILabel alloc] initWithFrame:CGRectMake(20, 14, panel.bounds.size.width - 40, 24)];
-    h.text = @"多任务"; h.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold]; h.textAlignment = NSTextAlignmentCenter;
-    [panel addSubview:h];
+    vc.view.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.35];
+    [vc.view addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(hideSwitcher)]];
 
+    // 条目：RyConsole + 已打开的 App（未打开不显示）
     NSMutableArray *items = [NSMutableArray array];
     [items addObject:@{@"key":@"__ryconsole__", @"name":@"RyConsole", @"icon":@"terminal", @"color":[UIColor systemBlueColor]}];
     for (RYAppSession *s in self.sessions.allValues) {
-        // 真图标（bundle 根的 <key>.png，由资源包提供）；没有则用系统 SF Symbol 占位
-        UIImage *real = [UIImage imageNamed:s.info.key] ?: [UIImage imageNamed:[NSString stringWithFormat:@"AppIcons/%@", s.info.key]];
         [items addObject:@{@"key":s.info.key, @"name":s.info.name, @"icon":s.info.iconName,
-                           @"color":[UIColor systemIndigoColor], @"real":real ?: [NSNull null]}];
+                           @"color":[UIColor systemIndigoColor]}];
     }
-    CGFloat iw = 92, gap = 12;
-    CGFloat x = (panel.bounds.size.width - (items.count * iw + (items.count - 1) * gap)) / 2;
+    CGFloat cw = 132, ch = 74, gap = 10;
+    CGFloat panelW = cw + 24;
+    CGFloat panelH = items.count * ch + (items.count - 1) * gap + 46;
+    // 贴近右侧白条：面板右缘距屏右 44（白条触发区右侧），垂直居中
+    CGFloat px = CGRectGetMaxX(sb) - 44 - panelW;
+    CGFloat py = CGRectGetMidY(sb) - panelH / 2;
+    UIView *panel = [[UIView alloc] initWithFrame:CGRectMake(px, py, panelW, panelH)];
+    panel.backgroundColor = [UIColor secondarySystemBackgroundColor];
+    panel.layer.cornerRadius = 22;
+    panel.layer.shadowColor = [UIColor blackColor].CGColor; panel.layer.shadowOpacity = 0.35; panel.layer.shadowRadius = 18;
+    [panel addGestureRecognizer:[[UIGestureRecognizer alloc] initWithTarget:self action:nil]]; // 吞掉点击，避免误关
+    [vc.view addSubview:panel];
+    UILabel *h = [[UILabel alloc] initWithFrame:CGRectMake(12, 12, panelW - 24, 22)];
+    h.text = @"多任务"; h.font = [UIFont systemFontOfSize:14 weight:UIFontWeightSemibold];
+    h.textAlignment = NSTextAlignmentCenter; h.textColor = [UIColor labelColor];
+    [panel addSubview:h];
+    CGFloat y = 44;
     for (NSDictionary *it in items) {
-        UIView *cell = [[UIView alloc] initWithFrame:CGRectMake(x, 56, iw, 140)];
         NSString *k = it[@"key"];
         NSInteger appIdx = 0;
         NSArray *allApps = [self allApps];
         for (NSInteger ai = 0; ai < (NSInteger)allApps.count; ai++) {
-            RYAppInfo *cand = allApps[ai];
-            if ([cand.key isEqualToString:k]) { appIdx = ai; break; }
+            if ([((RYAppInfo *)allApps[ai]).key isEqualToString:k]) { appIdx = ai; break; }
         }
+        UIView *cell = [[UIView alloc] initWithFrame:CGRectMake(12, y, cw, ch)];
         cell.tag = [k isEqualToString:@"__ryconsole__"] ? 999 : 1000 + appIdx;
+        cell.backgroundColor = [UIColor tertiarySystemBackgroundColor];
+        cell.layer.cornerRadius = 14;
         [cell addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(onTaskTap:)]];
-        UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake((iw - 56)/2, 8, 56, 56)];
-        iv.contentMode = UIViewContentModeScaleAspectFit; iv.layer.cornerRadius = 13; iv.clipsToBounds = YES;
-        UIImage *real = it[@"real"];
-        if ([real isKindOfClass:[UIImage class]]) iv.image = real;
-        else { iv.image = [UIImage systemImageNamed:it[@"icon"]]; iv.tintColor = it[@"color"]; }
+        UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake(10, 12, 32, 32)];
+        iv.image = [UIImage systemImageNamed:it[@"icon"]]; iv.tintColor = it[@"color"];
         [cell addSubview:iv];
-        UILabel *n = [[UILabel alloc] initWithFrame:CGRectMake(0, 74, iw, 40)];
-        n.text = it[@"name"]; n.font = [UIFont systemFontOfSize:11]; n.textAlignment = NSTextAlignmentCenter;
-        n.numberOfLines = 2; n.textColor = [UIColor labelColor];
+        UILabel *n = [[UILabel alloc] initWithFrame:CGRectMake(50, 12, cw - 60, 50)];
+        n.text = it[@"name"]; n.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
+        n.textColor = [UIColor labelColor]; n.numberOfLines = 2;
         [cell addSubview:n];
         [panel addSubview:cell];
-        x += iw + gap;
+        y += ch + gap;
     }
-    [vc.view addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(hideSwitcher)]];
     w.rootViewController = vc; w.hidden = NO; [w makeKeyAndVisible];
     self.switcherWindow = w;
 }
@@ -352,7 +403,13 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
 - (void)onTaskTap:(UITapGestureRecognizer *)g {
     NSInteger tag = g.view.tag;
     if (tag == 999) {
-        for (RYAppSession *s in self.sessions.allValues) if (s.window) { s.window.hidden = YES; s.background = NO; }
+        // ★ 最小化所有窗口（保留后台，不杀进程）
+        for (RYAppSession *s in self.sessions.allValues) {
+            if (s.window) {
+                s.window.hidden = YES;
+                s.background = YES;   // 保留后台，白条仍在
+            }
+        }
         [self refreshSwitcherBar];
     } else {
         NSInteger idx = tag - 1000;
@@ -363,26 +420,5 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
         }
     }
     [self hideSwitcher];
-}
-
-#pragma mark - 底部飘字
-- (void)toast:(NSString *)msg {
-    UIWindow *w = [[UIWindow alloc] initWithFrame:CGRectMake(0, [UIScreen mainScreen].bounds.size.height - 90,
-        [UIScreen mainScreen].bounds.size.width, 40)];
-    w.windowLevel = UIWindowLevelAlert + 3;
-    UIViewController *vc = [UIViewController new]; vc.view.backgroundColor = [UIColor clearColor];
-    UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(20, 0, w.bounds.size.width - 40, 40)];
-    l.text = msg; l.textAlignment = NSTextAlignmentCenter; l.font = [UIFont systemFontOfSize:13 weight:UIFontWeightMedium];
-    l.textColor = [UIColor whiteColor]; l.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.7];
-    l.layer.cornerRadius = 20; l.clipsToBounds = YES;
-    [vc.view addSubview:l];
-    w.rootViewController = vc; w.hidden = NO;
-    [UIView animateWithDuration:0.3 animations:^{ l.alpha = 1; } completion:^(BOOL f) {
-        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2.5 * NSEC_PER_SEC), dispatch_get_main_queue(), ^{
-            [UIView animateWithDuration:0.3 animations:^{ l.alpha = 0; } completion:^(BOOL f2) {
-                w.hidden = YES; w.rootViewController = nil;
-            }];
-        });
-    }];
 }
 @end
