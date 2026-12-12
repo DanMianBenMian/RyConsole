@@ -8,7 +8,7 @@
 //   primHelp("iokitMap")      → 单个桥完整说明（含参数范围/返回/常见错误）
 //   primErrors()              → 错误约定总说明（返回值形态 / 错误串格式 / kr 怎么读）
 //   primMissing()             → 还没做成自解释错误的桥（诚实清单）
-var HELP_VERSION = "bridge_help v2.0 (build 2026-12-12 · MetricMeasurement CLI)";
+var HELP_VERSION = "bridge_help v2.1 (build 2026-12-12 · multi-app + CoreMedia PoC)";
 var BRIDGE_VERSION = "v1.2 (build 2026-12-05)";
 if (typeof RYC_BRIDGES === "undefined") { var RYC_BRIDGES = {}; }
 RYC_BRIDGES["bridge_help"] = BRIDGE_VERSION;
@@ -1058,6 +1058,11 @@ var PRIM_DOC = [
     ret: "mmProcesses → {ok,count,total,processes:[{pid,ppid,uid,name,path,mem,cpuUser,cpuSys,threads}]}（纯数据，不开 GUI）",
     errs: "dylib 未加载 / trace 失败 → {ok:false,error}",
     hint: "V2.6.8：MetricMeasurement 非越狱进程监控（私有 MetricMeasurement.framework trace）。CLI 只返回数据；要 GUI 用 mmOpen()（全屏窗口，红绿灯最小化/关闭，最小化后有诊断悬浮球可再开）。例：mmProcesses({search:'SpringBoard'}) / mmProcesses({sort:'-mem',limit:10})。" },
+  { cat: "诊断", name: "appList / appOpen / appMinimize / appClose / coreMediaPoC", sig: "appList({applicable?}) / appOpen(key) / coreMediaPoC({export?})", err: "ok",
+    args: [{ n: "opts", t: "object", r: "appList:{applicable:true}=只列当前系统可用；coreMediaPoC:{export:true}=把 wave4_* 产物以 base64 一起回传" }],
+    ret: "appList→{ok,count,apps:[{key,name,opened,background,...}]}；coreMediaPoC→{ok,...,artifacts:[{name,size,b64}]}",
+    errs: "dylib 未加载 / 产物未生成 → {ok:false,error}",
+    hint: "V2.6.9：内置 App 数据命令（只回数据不开 GUI）。key: 'metric'=MetricMeasurement, 'coremedia'=CoreMedia PoC(CVE-2026-112706)。appOpen(key) 才开 GUI。PoC 产物自动落盘 Documents/wave4_*，用 export:true 取回。mmProcesses/mmOpen 为兼容别名。" },
 ];
 
 function _hpMatch(e, f) {
