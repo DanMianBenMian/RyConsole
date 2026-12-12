@@ -2,9 +2,10 @@
 
 RyConsole 研究控制台（未签名 IPA 云构建）
 
-> 当前版本：**V2.6.7**（build 90，2026-12-07）
+> 当前版本：**V2.6.8**（build 91，2026-12-12）
 
 ## 更新说明
+- **V2.6.8**：内嵌 MetricMeasurement（非越狱全进程 CPU/内存监控）；资源页新增 App 段 + 全屏窗/红绿灯/诊断悬浮球；CLI mmProcesses/mmOpen 等（数据命令不开 GUI）；bridge_help v2.0。
 - **V2.6.7**：修复 void 返回函数（CFDictionarySetValue 等）的保活回归——opts {void:true}/{keep:false} 跳过返回值 retain；bridge_help v1.9。
 - **V2.6.6**：修复 callPtr 返回值未保活导致的传参挂起（帖 #29，真因是对象生命周期而非 PAC 签名）；返回值先剥 PAC 签名再纳入存活表，bridge_help v1.8。
 - **V2.6.4**：#27 通用 C 回调 trampoline（callbackAddr/State/Reset）+ #26 PAC 对象句柄（objHandle 系），解锁 CGPDF 回调式 API、绕开 hex 往返丢签名。
