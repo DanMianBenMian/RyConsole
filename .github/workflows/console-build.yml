@@ -38,6 +38,15 @@ jobs:
         with:
           name: buildlog
           path: RyConsole/build.log
+      - name: Embed MetricMeasurement dylib (V2.6.8)
+        run: |
+          set -eo pipefail
+          APP="RyConsole/build/Build/Products/Release-iphoneos/RyConsole.app"
+          # 从 base64 还原内嵌 dylib（与 MetricMeasurement 仓库云构建出的二进制同源）
+          base64 -D -i RyConsole/assets/MetricMeasurementDylib.dylib.b64 \
+                 -o "$APP/MetricMeasurementDylib.dylib"
+          chmod 644 "$APP/MetricMeasurementDylib.dylib"
+          echo "### embedded: $(ls -la "$APP/MetricMeasurementDylib.dylib")"
       - name: Package IPA
         run: |
           mkdir -p ipa/Payload
