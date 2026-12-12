@@ -8,7 +8,7 @@
 //   primHelp("iokitMap")      → 单个桥完整说明（含参数范围/返回/常见错误）
 //   primErrors()              → 错误约定总说明（返回值形态 / 错误串格式 / kr 怎么读）
 //   primMissing()             → 还没做成自解释错误的桥（诚实清单）
-var HELP_VERSION = "bridge_help v1.9 (build 2026-12-07 · callPtr void opts 回归修复)";
+var HELP_VERSION = "bridge_help v2.0 (build 2026-12-12 · MetricMeasurement CLI)";
 var BRIDGE_VERSION = "v1.2 (build 2026-12-05)";
 if (typeof RYC_BRIDGES === "undefined") { var RYC_BRIDGES = {}; }
 RYC_BRIDGES["bridge_help"] = BRIDGE_VERSION;
@@ -1053,6 +1053,11 @@ var PRIM_DOC = [
     ret: "Arm → {ok,armed}；Pop → {ok,pop:'0x…'}（读后自动清零）",
     errs: "回调内未 pop 到对象 → {ok:false,error}",
     hint: "V2.6.4 / 帖子 #28：CGPDFScanner 操作数栈只在回调体内有效，扫描结束就清空——原来回调外调 PopString 必得 0x0。用法：callbackPopArm(1) → SetCallback('Tj',cb) → Scan → callbackPop() 拿真 text 对象（+0x10 应为 TXTC）。默认关闭以保护 #27 直接 callPtr 假参测试（0x1111 传进 PopString 会崩）。callbackReset 会清 armed 与 pop。" },
+  { cat: "诊断", name: "mmProcesses / mmOpen / mmClose / mmMinimize / mmStatus", sig: "mmProcesses({search?,sort?,limit?}) / mmOpen() / mmClose()", err: "ok",
+    args: [{ n: "opts", t: "object", r: "mmProcesses 可选：search=名称/路径模糊匹配；sort=mem|cpu|pid|threads（前缀 - 降序）；limit=条数" }],
+    ret: "mmProcesses → {ok,count,total,processes:[{pid,ppid,uid,name,path,mem,cpuUser,cpuSys,threads}]}（纯数据，不开 GUI）",
+    errs: "dylib 未加载 / trace 失败 → {ok:false,error}",
+    hint: "V2.6.8：MetricMeasurement 非越狱进程监控（私有 MetricMeasurement.framework trace）。CLI 只返回数据；要 GUI 用 mmOpen()（全屏窗口，红绿灯最小化/关闭，最小化后有诊断悬浮球可再开）。例：mmProcesses({search:'SpringBoard'}) / mmProcesses({sort:'-mem',limit:10})。" },
 ];
 
 function _hpMatch(e, f) {
