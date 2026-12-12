@@ -1117,16 +1117,15 @@ static UIButton *rySubRow(UIView *parent, NSString *title, NSString *icon, UICol
 // ---------- 二级页：关于 ----------
 - (void)buildAboutPane:(RYSubPaneVC *)vc {
     CGFloat w = vc.view.bounds.size.width;
-    rySubRow(vc.contentView, @"更新日志", @"doc.text", [UIColor systemBlueColor],
-             self, @selector(openChangelog), 20, w);
+    // V2.6.8：移除「更新日志」入口（日志已过时；检查更新仍在通用页且显示 Release 说明）
     rySubRow(vc.contentView, @"免责声明 / 使用条款", @"hand.raised", [UIColor systemOrangeColor],
-             self, @selector(onDisclaimer), 80, w);
+             self, @selector(onDisclaimer), 20, w);
     UILabel *about = ryLabel(@"RyConsole · 个人安全研究工具\n本应用含 AI 生成内容（Ryan / Hy3）\n仅供自有设备研究使用", 11.0f, RY_MUTED, NO);
-    about.numberOfLines = 3; about.frame = CGRectMake(20, 148, w - 40, 60); [vc.contentView addSubview:about];
+    about.numberOfLines = 3; about.frame = CGRectMake(20, 88, w - 40, 60); [vc.contentView addSubview:about];
     NSString *sv = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"] ?: @"?";
     NSString *bv = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleVersion"] ?: @"?";
     UILabel *ver = ryLabel([NSString stringWithFormat:@"v%@ (%@)", sv, bv], 11.0f, RY_MUTED, YES);
-    ver.frame = CGRectMake(20, 216, w - 40, 20); [vc.contentView addSubview:ver];
+    ver.frame = CGRectMake(20, 156, w - 40, 20); [vc.contentView addSubview:ver];
 }
 
 - (void)onSave {
