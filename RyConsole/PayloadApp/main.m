@@ -4745,6 +4745,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
 @property (nonatomic, assign) BOOL lpAdded;
 @property (nonatomic, assign) BOOL embedded;      // YES = 外壳内嵌面板
 @property (nonatomic, strong) UISegmentedControl *appFilterSeg;  // V2.6.9：App 段 全部/适用
+@property (nonatomic, strong) NSLayoutConstraint *appFilterHeight;
 @end
 @implementation ResourceManagerVC
 - (void)viewDidLoad {
@@ -4819,7 +4820,10 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         [_addBtn.centerYAnchor constraintEqualToAnchor:_seg.centerYAnchor],
         [_addBtn.widthAnchor constraintEqualToConstant:40],
         [_addBtn.heightAnchor constraintEqualToConstant:32],
-        [_hintLabel.topAnchor constraintEqualToAnchor:_seg.bottomAnchor constant:8],
+        [_appFilterSeg.topAnchor constraintEqualToAnchor:_seg.bottomAnchor constant:8],
+        [_appFilterSeg.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:pad],
+        [_appFilterSeg.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-pad],
+        [_hintLabel.topAnchor constraintEqualToAnchor:_appFilterSeg.bottomAnchor constant:8],
         [_hintLabel.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor constant:pad + 2],
         [_hintLabel.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:-(pad + 2)],
         [_table.topAnchor constraintEqualToAnchor:_hintLabel.bottomAnchor constant:4],
@@ -4827,6 +4831,8 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         [_table.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor constant:0],
         [_table.bottomAnchor constraintEqualToAnchor:self.view.safeAreaLayoutGuide.bottomAnchor constant:0],
     ]];
+    self.appFilterHeight = [_appFilterSeg.heightAnchor constraintEqualToConstant:32];
+    self.appFilterHeight.active = YES;
     [self refreshRM];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onRunScriptNote:) name:@"RYRunScriptSource" object:nil];
     [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(refreshRM) name:@"RYPacksChangedNotification" object:nil];
@@ -4850,7 +4856,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
 - (void)segChanged {
     BOOL isApp = (_seg.selectedSegmentIndex == 3);
     _appFilterSeg.hidden = !isApp;
-    _table.contentInset = UIEdgeInsetsMake(isApp ? 40 : 0, 0, 0, 0);
+    self.appFilterHeight.constant = isApp ? 32 : 0;
     [self refreshRM];
     _addBtn.hidden = isApp;
 }
@@ -4930,9 +4936,6 @@ static NSString *RYAutorunRunCapture(NSString *code) {
     else if (_seg.selectedSegmentIndex == 3) {   // V2.6.9：App（数据驱动）
         RYAppInfo *ai = [self currentAppList][ip.row];
         c.textLabel.text = ai.name;
-        UIImage *ic = [UIImage imageNamed:[NSString stringWithFormat:@"AppIcons/%@", ai.key]];
-        if (ic) c.imageView.image = ic;
-        else c.imageView.image = [UIImage systemImageNamed:ai.iconName];
         BOOL opened = [[RYMetricApp shared] isAppOpened:ai.key];
         NSString *status = opened ? @"已打开" : @"未打开";
         c.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@", status, ai.detail];
