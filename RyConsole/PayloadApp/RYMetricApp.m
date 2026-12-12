@@ -320,7 +320,13 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     for (NSDictionary *it in items) {
         UIView *cell = [[UIView alloc] initWithFrame:CGRectMake(x, 56, iw, 140)];
         NSString *k = it[@"key"];
-        cell.tag = [k isEqualToString:@"__ryconsole__"] ? 999 : 1000 + [[self allApps] indexOfObject:[self appByKey:k]];
+        NSInteger appIdx = 0;
+        NSArray *allApps = [self allApps];
+        for (NSInteger ai = 0; ai < (NSInteger)allApps.count; ai++) {
+            RYAppInfo *cand = allApps[ai];
+            if ([cand.key isEqualToString:k]) { appIdx = ai; break; }
+        }
+        cell.tag = [k isEqualToString:@"__ryconsole__"] ? 999 : 1000 + appIdx;
         [cell addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(onTaskTap:)]];
         UIImageView *iv = [[UIImageView alloc] initWithFrame:CGRectMake((iw - 56)/2, 8, 56, 56)];
         iv.contentMode = UIViewContentModeScaleAspectFit; iv.layer.cornerRadius = 13; iv.clipsToBounds = YES;
@@ -350,7 +356,10 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     } else {
         NSInteger idx = tag - 1000;
         NSArray *all = [self allApps];
-        if (idx >= 0 && idx < (NSInteger)all.count) [self openApp:all[idx].key from:self.presenter];
+        if (idx >= 0 && idx < (NSInteger)all.count) {
+            RYAppInfo *chosen = all[idx];
+            [self openApp:chosen.key from:self.presenter];
+        }
     }
     [self hideSwitcher];
 }
