@@ -46,6 +46,7 @@
 #import "RYResourcePackVC.h"      // V2.6.1：资源包 UI
 #import "RYUpdateUI.h"            // V2.6.3：软件更新检查 / 横幅
 #import "RYBridgeExtras.h"         // V2.6.4：回调 trampoline + PAC 对象句柄
+#import "RYMetricApp.h"            // V2.6.8：MetricMeasurement dylib 宿主集成
 @import UniformTypeIdentifiers;   // V2.5.0：dylib 文件选择器
 // iOS SDK 不提供 IOSurface 的 umbrella 头(IOSurface.h 是 macOS 布局)，
 // 这里自前向声明用到的 C API；符号仍由 IOSurface.framework 链接时提供(project.yml 已 -framework IOSurface)。
@@ -3471,6 +3472,57 @@ static void installPrimitives(JSContext *ctx) {
     RYInstallMetaPrimitives(ctx);
     RYInstallMetaRuntime(ctx);
     RYInstallBridgeExtras(ctx);   // V2.6.4：#27 回调 trampoline + #26 PAC 对象句柄
+    // V2.6.8：MetricMeasurement CLI（只返回数据，不开 GUI；mmOpen 才开 GUI）
+    ctx[@"mmProcesses"] = ^NSDictionary *(NSDictionary *opts) {
+        NSString *raw = [[RYMetricApp shared] processesJSON];
+        NSData *d = [raw dataUsingEncoding:NSUTF8StringEncoding];
+        NSDictionary *j = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+        if (![j isKindOfClass:[NSDictionary class]] || ![j[@"ok"] boolValue])
+            return @{@"ok":@NO, @"error":(j[@"error"] ?: raw ?: @"trace-failed")};
+        NSArray *procs = j[@"processes"] ?: @[];
+        NSString *q = opts[@"search"];
+        if ([q isKindOfClass:[NSString class]] && q.length) {
+            NSMutableArray *f = [NSMutableArray array];
+            for (NSDictionary *p0 in procs) {
+                NSString *n = p0[@"name"] ?: @"";
+                NSString *path = p0[@"path"] ?: @"";
+                if ([n rangeOfString:q options:NSCaseInsensitiveSearch].location != NSNotFound ||
+                    [path rangeOfString:q options:NSCaseInsensitiveSearch].location != NSNotFound) [f addObject:p0];
+            }
+            procs = f;
+        }
+        NSString *sort = opts[@"sort"];
+        if ([sort isKindOfClass:[NSString class]] && sort.length) {
+            NSString *key = [sort hasPrefix:@"-"] ? [sort substringFromIndex:1] : sort;
+            BOOL asc = ![sort hasPrefix:@"-"];
+            if (![key isEqualToString:@"pid"] && ![key isEqualToString:@"mem"] && ![key isEqualToString:@"cpu"] && ![key isEqualToString:@"threads"])
+                key = @"pid";
+            procs = [procs sortedArrayUsingComparator:^NSComparisonResult(NSDictionary *a, NSDictionary *b) {
+                id av = a[key] ?: @0, bv = b[key] ?: @0;
+                NSComparisonResult r = [av compare:bv];
+                return asc ? r : -r;
+            }];
+        }
+        NSInteger lim = [opts[@"limit"] integerValue];
+        if (lim > 0 && lim < (NSInteger)procs.count) procs = [procs subarrayWithRange:NSMakeRange(0, (NSUInteger)lim)];
+        return @{@"ok":@YES, @"count":@(procs.count), @"total":j[@"count"] ?: @(procs.count), @"processes":procs};
+    };
+    ctx[@"mmOpen"] = ^NSDictionary *(void) {
+        UIViewController *base = nil;
+        for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
+            if (![sc isKindOfClass:[UIWindowScene class]]) continue;
+            for (UIWindow *ww in ((UIWindowScene *)sc).windows) if (ww.isKeyWindow) { base = ww.rootViewController; break; }
+            if (base) break;
+        }
+        while (base.presentedViewController) base = base.presentedViewController;
+        NSString *err = [[RYMetricApp shared] openFrom:base];
+        return err ? @{@"ok":@NO, @"error":err} : @{@"ok":@YES, @"msg":@"已打开 MetricMeasurement 全屏窗口"};
+    };
+    ctx[@"mmMinimize"] = ^NSDictionary *(void) { [[RYMetricApp shared] minimize]; return @{@"ok":@YES}; };
+    ctx[@"mmClose"] = ^NSDictionary *(void) { [[RYMetricApp shared] closeApp]; return @{@"ok":@YES}; };
+    ctx[@"mmStatus"] = ^NSDictionary *(void) {
+        return @{@"ok":@YES, @"loaded":@([[RYMetricApp shared] isLoaded])};
+    };
 ctx[@"runCommand"]=^NSString*(NSString *cmd){
                 FILE *fp=popen([cmd UTF8String],"r");
                 if(!fp) return @"[runCommand: popen failed]";
@@ -4653,7 +4705,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
     }
     CGFloat pad = emb ? 16.0f : 12.0f;
 
-    _seg = [[UISegmentedControl alloc] initWithItems:@[@"脚本", @"桥", @"资源包"]];
+    _seg = [[UISegmentedControl alloc] initWithItems:@[@"脚本", @"桥", @"资源包", @"App"]];
     _seg.translatesAutoresizingMaskIntoConstraints = NO; _seg.selectedSegmentIndex = 0;
     [_seg addTarget:self action:@selector(segChanged) forControlEvents:UIControlEventValueChanged];
     if (emb) {                                  // 深色现代样式，跟外壳同一套配色
@@ -4681,7 +4733,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
     _hintLabel.translatesAutoresizingMaskIntoConstraints = NO;
     _hintLabel.font = [UIFont systemFontOfSize:11.0f];
     _hintLabel.textColor = emb ? RM_MUTED : [UIColor secondaryLabelColor];
-    _hintLabel.text = @"脚本: 点击运行 · 桥: 右侧开关 · 资源包: 点击查看详情 · 右上角 + 导入 .rct";
+    _hintLabel.text = @"脚本: 运行 · 桥: 开关 · 资源包: 详情 · App: 点击打开 · + 仅脚本/桥/资源包可用";
     [self.view addSubview:_hintLabel];
 
     // 内嵌模式用 insetGrouped：圆角卡片行，现代观感；模态模式保持原来的 plain
@@ -4732,7 +4784,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
     _packs = [[RYResourcePackManager shared] allPacks];   // V2.6.0
     [_table reloadData];
 }
-- (void)segChanged { [self refreshRM]; }
+- (void)segChanged { [self refreshRM]; _addBtn.hidden = (_seg.selectedSegmentIndex == 3); }
 - (void)addCurrent {
     if (_seg.selectedSegmentIndex == 0) { EditorVC *e = [[EditorVC alloc] init]; e.hostVC = self; e.isBridge = NO; e.isEdit = NO;
         UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:e]; nav.modalPresentationStyle = UIModalPresentationFormSheet; [self presentViewController:nav animated:YES completion:nil]; }
@@ -4751,6 +4803,9 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         });
         return;
     }
+    else if (_seg.selectedSegmentIndex == 3) {   // V2.6.8：App 段不可用 + 号
+        [self alert:@"App 段不支持添加：内置 App 固定，不可导入"];
+    }
 }
 // V2.6.0：资源包导入回调
 - (void)documentPicker:(UIDocumentPickerViewController *)controller didPickDocumentsAtURLs:(NSArray<NSURL *> *)urls {
@@ -4766,7 +4821,8 @@ static NSString *RYAutorunRunCapture(NSString *code) {
 - (NSInteger)tableView:(UITableView *)tv numberOfRowsInSection:(NSInteger)s {
     if (_seg.selectedSegmentIndex == 0) return _scripts.count;
     if (_seg.selectedSegmentIndex == 1) return _bridges.count;
-    return _packs.count;   // V2.6.0 资源包段
+    if (_seg.selectedSegmentIndex == 2) return _packs.count;   // V2.6.0 资源包段
+    return 1;   // V2.6.8：App 段固定一项
 }
 - (UITableViewCell *)tableView:(UITableView *)tv cellForRowAtIndexPath:(NSIndexPath *)ip {
     UITableViewCell *c = [tv dequeueReusableCellWithIdentifier:@"c"] ?: [[UITableViewCell alloc] initWithStyle:UITableViewCellStyleSubtitle reuseIdentifier:@"c"];
@@ -4798,6 +4854,12 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         c.accessoryView = nil;
     }
+    else if (_seg.selectedSegmentIndex == 3) {   // V2.6.8：App
+        c.textLabel.text = @"MetricMeasurement";
+        c.detailTextLabel.text = @"进程监控 · 非越狱 · 点击打开";
+        c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
+        c.accessoryView = nil;
+    }
     return c;
 }
 - (void)tableView:(UITableView *)tv didSelectRowAtIndexPath:(NSIndexPath *)ip {
@@ -4810,6 +4872,10 @@ static NSString *RYAutorunRunCapture(NSString *code) {
         UINavigationController *nav = [[UINavigationController alloc] initWithRootViewController:d];
         nav.modalPresentationStyle = UIModalPresentationPageSheet;   // 浮窗，不是整页
         [self presentViewController:nav animated:YES completion:nil];
+    }
+    else if (_seg.selectedSegmentIndex == 3) {   // V2.6.8：打开 MetricMeasurement
+        NSString *err = [[RYMetricApp shared] openFrom:self];
+        if (err) [self alert:[NSString stringWithFormat:@"打不开 MetricMeasurement\n%@", err]];
     }
 }
 - (void)toggleBridge:(UISwitch *)sw {
