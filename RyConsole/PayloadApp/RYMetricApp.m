@@ -311,7 +311,8 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     NSMutableArray *items = [NSMutableArray array];
     [items addObject:@{@"key":@"__ryconsole__", @"name":@"RyConsole", @"icon":@"terminal", @"color":[UIColor systemBlueColor]}];
     for (RYAppSession *s in self.sessions.allValues) {
-        UIImage *real = [UIImage imageNamed:[NSString stringWithFormat:@"AppIcons/%@", s.info.key]];
+        // 真图标（bundle 根的 <key>.png，由资源包提供）；没有则用系统 SF Symbol 占位
+        UIImage *real = [UIImage imageNamed:s.info.key] ?: [UIImage imageNamed:[NSString stringWithFormat:@"AppIcons/%@", s.info.key]];
         [items addObject:@{@"key":s.info.key, @"name":s.info.name, @"icon":s.info.iconName,
                            @"color":[UIColor systemIndigoColor], @"real":real ?: [NSNull null]}];
     }
