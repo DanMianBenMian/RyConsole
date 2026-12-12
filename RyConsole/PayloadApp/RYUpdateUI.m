@@ -1,20 +1,10 @@
 //
-//  RYUpdateUI.m — 软件更新检查 / 更新日志 / 软件更新浮窗 / 启动横幅（V2.6.8）
+//  RYUpdateUI.m — 软件更新检查 / 更新日志（远端 Release body，无本地日志）/ 启动横幅（V2.6.8）
 //
 #import "RYUpdateUI.h"
 
 static NSString * const RYReleaseAPI = @"https://api.github.com/repos/DanMianBenMian/RyConsole/releases/latest";
 static NSString * const RYSoftwareHome = @"https://danmianbenmian.github.io/ryconsole-autorun.html";
-
-// 本次版本更新内容（离线内置，供「更新日志」显示）
-static NSString * const RYChangelog =
-    @"V2.6.8 (build 91) — 2026-12-12\n\n"
-    "• 新增：内嵌 MetricMeasurement（非越狱全进程 CPU/内存监控），资源页「App」段打开\n"
-    "• 新增：全屏窗口类 Mac 红绿灯（最小化/关闭）+ 诊断悬浮球可再开\n"
-    "• 新增 CLI：mmProcesses({search,sort,limit}) 只回数据；mmOpen() 开 GUI\n"
-    "• 能力：V2.6.4–V2.6.7 桥修复链（PAC 对象句柄 / 回调 trampoline + callbackPop / callPtr 保活 / void opts）\n"
-    "• 文档：bridge_help v2.0；检查更新显示 Release 说明，离线时用本内置日志\n\n"
-    "—— Ryan ⚡";
 
 @implementation RYUpdateInfo
 @end
@@ -174,12 +164,12 @@ static UIViewController *ryTopVC(void) {
         }
         if (info.hasUpdate) {
             ws.status.text = [NSString stringWithFormat:@"有更新可用 · v%@ (build %@)", info.version, info.build];
-            ws.notes.text = info.notes.length ? info.notes : RYChangelog;
+            ws.notes.text = info.notes.length ? info.notes : @"（该版本未提供更新说明，请前往软件主页查看）";
             ws.notes.hidden = NO;
             ws.goBtn.hidden = NO;
         } else {
             ws.status.text = [NSString stringWithFormat:@"已是最新版本 · v%@", ryLocalVersion()];
-            ws.notes.text = RYChangelog;
+            ws.notes.text = info.notes.length ? info.notes : @"已是最新版本（该版本未提供更新说明）";
             ws.notes.hidden = NO;
         }
     }];
@@ -212,8 +202,15 @@ void RYPresentSoftwareUpdate(UIViewController *from) {
     tv.textColor = [UIColor labelColor];
     tv.backgroundColor = [UIColor systemBackgroundColor];
     tv.editable = NO;
-    tv.text = RYChangelog;
+    tv.text = @"正在获取更新日志…";
     [self.view addSubview:tv];
+    __weak UITextView *wtv = tv;
+    [RYUpdateChecker checkWithCompletion:^(RYUpdateInfo *info, NSString *error) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            wtv.text = info && info.notes.length ? info.notes
+                : [NSString stringWithFormat:@"获取更新日志失败：%@\n请检查网络，或用「检查更新」查看。", error ?: @"无内容"];
+        });
+    }];
 }
 - (void)close { [self dismissViewControllerAnimated:YES completion:nil]; }
 @end
