@@ -11,7 +11,7 @@ typedef const char *(*RYProcessesJSONFn)(void);
 @interface RYMetricApp ()
 @property (nonatomic, assign) void *handle;
 @property (nonatomic, assign) RYCreateVCFn createVC;
-@property (nonatomic, assign) RYProcessesJSONFn processesJSON;
+@property (nonatomic, assign) RYProcessesJSONFn processesJSONFn;
 @property (nonatomic, strong) UIWindow *window;          // 全屏 app 窗口
 @property (nonatomic, strong) UIViewController *hostVC;  // SwiftUI hosting VC
 @property (nonatomic, strong) UIWindow *ballWindow;      // 悬浮球独立 window
@@ -48,7 +48,7 @@ typedef const char *(*RYProcessesJSONFn)(void);
         if (err) *err = @"dylib 符号缺失（CreateViewController / ProcessesJSON）";
         return NO;
     }
-    self.handle = h; self.createVC = create; self.processesJSON = pjson;
+    self.handle = h; self.createVC = create; self.processesJSONFn = pjson;
     return YES;
 }
 
@@ -176,7 +176,7 @@ typedef const char *(*RYProcessesJSONFn)(void);
 - (NSString *)processesJSON {
     NSString *err = nil;
     if (![self loadDylib:&err]) return err;
-    const char *c = self.processesJSON();
+    const char *c = self.processesJSONFn();
     return c ? [NSString stringWithUTF8String:c] : @"{\"ok\":false,\"error\":\"null-json\"}";
 }
 @end
