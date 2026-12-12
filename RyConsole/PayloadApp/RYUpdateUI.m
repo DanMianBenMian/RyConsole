@@ -1,5 +1,5 @@
 //
-//  RYUpdateUI.m — 软件更新检查 / 更新日志 / 软件更新浮窗 / 启动横幅（V2.6.3）
+//  RYUpdateUI.m — 软件更新检查 / 更新日志 / 软件更新浮窗 / 启动横幅（V2.6.8）
 //
 #import "RYUpdateUI.h"
 
@@ -8,14 +8,12 @@ static NSString * const RYSoftwareHome = @"https://danmianbenmian.github.io/ryco
 
 // 本次版本更新内容（离线内置，供「更新日志」显示）
 static NSString * const RYChangelog =
-    @"V2.6.3 (build 86) — 2026-12-06\n\n"
-    "• 新增：设置/关于「更新日志」按钮，查看本版本更新内容\n"
-    "• 新增：通用「软件更新」按钮，检查更新并可前往软件主页\n"
-    "• 新增：启动自动检查更新，有更新时顶部液态玻璃横幅提示（5 秒自动消失）\n"
-    "• 优化：设置所有二级菜单按钮统一为设置风格行\n"
-    "• 优化：通用页 Autorun 整合为渐进式披露（点击进全屏页配置端口/超时）\n"
-    "• 修复：官方源资源包通过 api.github.com 下载，避免 raw CDN 缓存脏读\n"
-    "• 文档：primHelp 全量补齐 116 条，221 个原语 100% 有文档\n\n"
+    @"V2.6.8 (build 91) — 2026-12-12\n\n"
+    "• 新增：内嵌 MetricMeasurement（非越狱全进程 CPU/内存监控），资源页「App」段打开\n"
+    "• 新增：全屏窗口类 Mac 红绿灯（最小化/关闭）+ 诊断悬浮球可再开\n"
+    "• 新增 CLI：mmProcesses({search,sort,limit}) 只回数据；mmOpen() 开 GUI\n"
+    "• 能力：V2.6.4–V2.6.7 桥修复链（PAC 对象句柄 / 回调 trampoline + callbackPop / callPtr 保活 / void opts）\n"
+    "• 文档：bridge_help v2.0；检查更新显示 Release 说明，离线时用本内置日志\n\n"
     "—— Ryan ⚡";
 
 @implementation RYUpdateInfo
