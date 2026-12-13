@@ -4938,9 +4938,7 @@ static NSString *RYAutorunRunCapture(NSString *code) {
     else if (_seg.selectedSegmentIndex == 3) {   // V2.6.9：App（数据驱动）
         RYAppInfo *ai = [self currentAppList][ip.row];
         c.textLabel.text = ai.name;
-        BOOL opened = [[RYMetricApp shared] isAppOpened:ai.key];
-        NSString *status = opened ? @"已打开" : @"未打开";
-        c.detailTextLabel.text = [NSString stringWithFormat:@"%@ · %@", status, ai.detail];
+        c.detailTextLabel.text = ai.detail;
         c.accessoryType = UITableViewCellAccessoryDisclosureIndicator;
         c.accessoryView = nil;
     }
