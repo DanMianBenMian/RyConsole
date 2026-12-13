@@ -300,8 +300,6 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
 
 #pragma mark - 右侧小白条（有 App 打开时显示；iPhone 隐藏）
 - (void)refreshSwitcherBar {
-    // ★ iPhone 不显示白条（无多任务场景）
-    if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPhone) { [self hideSwitcherBar]; return; }
     // ★ 有前台或后台 App 就显示（除了 RyConsole 本身——sessions 只含内嵌 App）
     if (self.sessions.count == 0) { [self hideSwitcherBar]; return; }
     if (self.barWindow) return;
