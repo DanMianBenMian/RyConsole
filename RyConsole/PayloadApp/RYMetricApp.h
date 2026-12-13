@@ -36,6 +36,8 @@
 - (BOOL)isAppOpened:(NSString *)key;
 /// App 数据（CLI 用，不开 GUI）：返回 JSON 字符串
 - (NSString *)dataForApp:(NSString *)key;
+/// CLI：指定路径跑 CoreMedia PoC（同步阻塞，不开 GUI）；返回 JSON
+- (NSString *)runCoreMediaPoCAtPath:(NSString *)path;
 /// 显示多任务菜单（白条点击 / CLI 触发）
 - (void)showTaskSwitcherFrom:(UIViewController *)from;
 /// 刷新白条可见性（有后台 App 才显示）
