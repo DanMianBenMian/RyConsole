@@ -110,77 +110,74 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     return YES;
 }
 
-#pragma mark - 窗口构建（红绿灯右上角 + 液态玻璃 + 标题居中）
+#pragma mark - 窗口构建（内容全屏 + 红绿灯悬浮胶囊）
+- (RYAppSession *)frontSession {
+    for (RYAppSession *s in self.sessions.allValues)
+        if (!s.background && s.window && !s.window.hidden) return s;
+    return self.sessions.allValues.firstObject;
+}
+- (void)onMinimize:(UIButton *)btn {
+    RYAppSession *s = [self frontSession];
+    if (s) [self minimizeApp:s.info.key];
+}
+- (void)onClose:(UIButton *)btn {
+    RYAppSession *s = [self frontSession];
+    if (s) [self closeApp:s.info.key];
+}
 - (UIViewController *)buildContainerFor:(RYAppSession *)s {
     UIViewController *container = [UIViewController new];
-    container.view.backgroundColor = [UIColor systemBackgroundColor];
+    container.view.backgroundColor = [UIColor clearColor];
     UIViewController *hosting = s.createVC();
     [container addChildViewController:hosting];
-    // ★ 用 Auto Layout（view.bounds 此时为 0，手动 frame 会导致内容丢失/GUI 空白）
+    // ★ 内容全屏铺满：不占用顶部空间，避免宿主浅色顶栏与深色 App 内容撞色
     hosting.view.translatesAutoresizingMaskIntoConstraints = NO;
     [container.view addSubview:hosting.view];
     [NSLayoutConstraint activateConstraints:@[
-        [hosting.view.topAnchor constraintEqualToAnchor:container.view.topAnchor constant:50],
+        [hosting.view.topAnchor constraintEqualToAnchor:container.view.topAnchor],
         [hosting.view.leadingAnchor constraintEqualToAnchor:container.view.leadingAnchor],
         [hosting.view.trailingAnchor constraintEqualToAnchor:container.view.trailingAnchor],
         [hosting.view.bottomAnchor constraintEqualToAnchor:container.view.bottomAnchor],
     ]];
     [hosting didMoveToParentViewController:container];
 
-    UIView *bar = [UIView new];
-    bar.translatesAutoresizingMaskIntoConstraints = NO;
-    bar.backgroundColor = [UIColor clearColor];
-    UIBlurEffect *blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemMaterial];
+    // 红绿灯：右上角悬浮玻璃胶囊（不占布局，颜色不变：黄=最小化 红=关闭）
+    UIView *capsule = [UIView new];
+    capsule.translatesAutoresizingMaskIntoConstraints = NO;
+    capsule.layer.cornerRadius = 17;
+    capsule.clipsToBounds = YES;
+    UIBlurEffect *blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
     UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:blur];
     glass.translatesAutoresizingMaskIntoConstraints = NO;
-    [bar addSubview:glass];
+    [capsule addSubview:glass];
     [NSLayoutConstraint activateConstraints:@[
-        [glass.topAnchor constraintEqualToAnchor:bar.topAnchor],
-        [glass.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor],
-        [glass.trailingAnchor constraintEqualToAnchor:bar.trailingAnchor],
-        [glass.bottomAnchor constraintEqualToAnchor:bar.bottomAnchor],
+        [glass.topAnchor constraintEqualToAnchor:capsule.topAnchor],
+        [glass.leadingAnchor constraintEqualToAnchor:capsule.leadingAnchor],
+        [glass.trailingAnchor constraintEqualToAnchor:capsule.trailingAnchor],
+        [glass.bottomAnchor constraintEqualToAnchor:capsule.bottomAnchor],
     ]];
-
-    // 标题居中（约束，不用 center 赋值——修 iPhone 下不可见）
-    UILabel *title = [[UILabel alloc] init];
-    title.translatesAutoresizingMaskIntoConstraints = NO;
-    title.text = s.info.name; title.textAlignment = NSTextAlignmentCenter;
-    title.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
-    title.textColor = [UIColor labelColor];
-    [bar addSubview:title];
-    [NSLayoutConstraint activateConstraints:@[
-        [title.centerXAnchor constraintEqualToAnchor:bar.centerXAnchor],
-        [title.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor],
-        [title.leadingAnchor constraintGreaterThanOrEqualToAnchor:bar.leadingAnchor constant:90],
-        [title.trailingAnchor constraintLessThanOrEqualToAnchor:bar.trailingAnchor constant:-90],
-    ]];
-
-    // 红绿灯：右上角，颜色不变（黄/红），底为液态玻璃
     NSArray *colors = @[[UIColor systemYellowColor], [UIColor systemRedColor]];
     SEL acts[] = {@selector(onMinimize:), @selector(onClose:)};
     for (int i = 0; i < 2; i++) {
         UIButton *dot = [UIButton buttonWithType:UIButtonTypeCustom];
         dot.translatesAutoresizingMaskIntoConstraints = NO;
         dot.tag = 100 + i;
-        dot.layer.cornerRadius = 11;
+        dot.layer.cornerRadius = 10;
         dot.backgroundColor = colors[i];
-        dot.layer.shadowColor = [UIColor blackColor].CGColor;
-        dot.layer.shadowOpacity = 0.25; dot.layer.shadowRadius = 4; dot.layer.shadowOffset = CGSizeMake(0, 1);
         [dot addTarget:self action:acts[i] forControlEvents:UIControlEventTouchUpInside];
-        [bar addSubview:dot];
+        [capsule addSubview:dot];
         [NSLayoutConstraint activateConstraints:@[
-            [dot.widthAnchor constraintEqualToConstant:22],
-            [dot.heightAnchor constraintEqualToConstant:22],
-            [dot.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor],
-            [dot.trailingAnchor constraintEqualToAnchor:bar.trailingAnchor constant:-(14 + (1 - i) * 32)],
+            [dot.widthAnchor constraintEqualToConstant:20],
+            [dot.heightAnchor constraintEqualToConstant:20],
+            [dot.centerYAnchor constraintEqualToAnchor:capsule.centerYAnchor],
+            [dot.leadingAnchor constraintEqualToAnchor:capsule.leadingAnchor constant:(7 + i * 27)],
         ]];
     }
-    [container.view addSubview:bar];
+    [container.view addSubview:capsule];
     [NSLayoutConstraint activateConstraints:@[
-        [bar.topAnchor constraintEqualToAnchor:container.view.topAnchor],
-        [bar.leadingAnchor constraintEqualToAnchor:container.view.leadingAnchor],
-        [bar.trailingAnchor constraintEqualToAnchor:container.view.trailingAnchor],
-        [bar.heightAnchor constraintEqualToConstant:50],
+        [capsule.topAnchor constraintEqualToAnchor:container.view.safeAreaLayoutGuide.topAnchor constant:8],
+        [capsule.trailingAnchor constraintEqualToAnchor:container.view.trailingAnchor constant:-14],
+        [capsule.widthAnchor constraintEqualToConstant:61],
+        [capsule.heightAnchor constraintEqualToConstant:34],
     ]];
     return container;
 }
@@ -211,18 +208,6 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     [self animateOpen:w];
     [self refreshSwitcherBar];
     return nil;
-}
-- (void)onMinimize:(UIButton *)btn {
-    RYAppSession *found = nil;
-    for (RYAppSession *s in self.sessions.allValues) if (s.container.view == btn.superview.superview) { found = s; break; }
-    if (!found) found = self.sessions.allValues.firstObject;
-    [self minimizeApp:found.info.key];
-}
-- (void)onClose:(UIButton *)btn {
-    RYAppSession *found = nil;
-    for (RYAppSession *s in self.sessions.allValues) if (s.container.view == btn.superview.superview) { found = s; break; }
-    if (!found) found = self.sessions.allValues.firstObject;
-    [self closeApp:found.info.key];
 }
 - (void)minimizeApp:(NSString *)key {
     RYAppSession *s = self.sessions[key];
