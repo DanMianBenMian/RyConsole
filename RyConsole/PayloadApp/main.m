@@ -3533,10 +3533,12 @@ static void installPrimitives(JSContext *ctx) {
             NSMutableArray *files = [NSMutableArray array];
             NSArray *all = [[NSFileManager defaultManager] contentsOfDirectoryAtPath:base error:nil] ?: @[];
             for (NSString *f in all) {
-                if ([f hasPrefix:@"wave4_"]) {
+                NSString *ext = [f pathExtension].lowercaseString;
+                // 真源码产物：<目标文件名>.bin 或 <目录名>.zip（不是 txt 日志）
+                if ([ext isEqualToString:@"bin"] || [ext isEqualToString:@"zip"]) {
                     NSString *fp = [base stringByAppendingPathComponent:f];
                     NSData *fd = [NSData dataWithContentsOfFile:fp];
-                    [files addObject:@{@"name":f, @"size":@(fd.length),
+                    [files addObject:@{@"name":f, @"size":@(fd.length), @"ext":ext,
                                        @"b64":(fd ? [fd base64EncodedStringWithOptions:0] : @"")}];
                 }
             }
