@@ -2,9 +2,10 @@
 
 RyConsole 研究控制台（未签名 IPA 云构建）
 
-> 当前版本：**V2.7.0**（build 93，2026-12-12）
+> 当前版本：**V2.7.1**（build 94，2026-12-13）
 
 ## 更新说明
+- **V2.7.1**：重建 CoreMedia PoC 的交互式 GUI（与分发 IPA 一致：Target path 输入框 / Run / Run Log / Clear / Export result）——之前误用了 GitHub 极简版源码（自动跑、只有 done），现改为交互版 dylib；CLI 独立附加不变。
 - **V2.7.0**：修复 PoC GUI（Auto Layout）；App 选项卡位置冲突修复；动画全改 0.6s 非线性（打开从白条飞出/最小化飞入白条/关闭向中心收紧）；菜单纵向贴近白条；iPhone 隐藏白条、扩大触发区；有前台 App 也显示白条；多任务选 RyConsole = 最小化保留后台；资源页去图标；删除最小化提示。
 - **V2.6.9**：新增内嵌 CoreMedia PoC（CVE-2026-112706）；多任务切换改右侧白条（仅后台时出现）+ 居中菜单；红绿灯移至右上角（液态玻璃）；后台点击恢复不重启；App 选项卡全部/适用；CLI appList/coreMediaPoC（产物可导出）；bridge_help v2.1。
 - **V2.6.8**：内嵌 MetricMeasurement（非越狱全进程 CPU/内存监控）；资源页新增 App 段 + 全屏窗/红绿灯/诊断悬浮球；CLI mmProcesses/mmOpen 等（数据命令不开 GUI）；bridge_help v2.0。
