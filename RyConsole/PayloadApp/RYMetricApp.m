@@ -110,6 +110,21 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     return YES;
 }
 
+#pragma mark - 红绿灯按钮动作
+- (RYAppSession *)frontSession {
+    for (RYAppSession *s in self.sessions.allValues)
+        if (!s.background && s.window && !s.window.hidden) return s;
+    return self.sessions.allValues.firstObject;
+}
+- (void)onMinimize:(UIButton *)btn {
+    RYAppSession *s = [self frontSession];
+    if (s) [self minimizeApp:s.info.key];
+}
+- (void)onClose:(UIButton *)btn {
+    RYAppSession *s = [self frontSession];
+    if (s) [self closeApp:s.info.key];
+}
+
 #pragma mark - 窗口构建（中性灰顶栏 + 标题 + 右上角红绿灯）
 - (UIViewController *)buildContainerFor:(RYAppSession *)s {
     UIViewController *container = [UIViewController new];
@@ -233,7 +248,8 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     if (!s) return;
     [self animateClose:s.window completion:^{
         s.window.rootViewController = nil; s.window = nil; s.container = nil; s.background = NO;
-        if (s.handle) { dlclose(s.handle); s.handle = NULL; s.createVC = NULL; s.dataFn = NULL; }
+        // ★ 不 dlclose：SwiftUI/@State 对象可能仍被闭包引用，dlclose 会野指针闪退。
+        //   handle 常驻内存（几百 KB），下次 open 直接复用，稳定优先。
         [self.sessions removeObjectForKey:key];
         [self refreshSwitcherBar];
     }];
