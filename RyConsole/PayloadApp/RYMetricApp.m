@@ -287,6 +287,18 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     return c ? [NSString stringWithUTF8String:c] : @"{\"ok\":false,\"error\":\"null-json\"}";
 }
 
+- (NSString *)runCoreMediaPoCAtPath:(NSString *)path {
+    RYAppSession *s = self.sessions[@"coremedia"];
+    NSString *err = nil;
+    if (!s) { s = [RYAppSession new]; s.info = [self appByKey:@"coremedia"]; self.sessions[@"coremedia"] = s; }
+    if (![self loadSession:s info:s.info err:&err]) return err;
+    typedef const char *(*RYRunFn)(const char *);
+    RYRunFn run = (RYRunFn)dlsym(s.handle, "CoreMediaPoCRun");
+    if (!run) return @"{\"ok\":false,\"error\":\"CoreMediaPoCRun 符号缺失（dylib 版本旧）\"}";
+    const char *c = run([path UTF8String]);
+    return c ? [NSString stringWithUTF8String:c] : @"{\"ok\":false,\"error\":\"null-json\"}";
+}
+
 #pragma mark - 宿主窗口 frame（非全屏/Stage Manager 下白条要贴在窗口内，不是屏幕边缘）
 - (CGRect)hostFrame {
     for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
