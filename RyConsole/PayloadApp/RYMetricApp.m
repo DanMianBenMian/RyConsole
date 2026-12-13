@@ -211,6 +211,7 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     UIViewController *container = [self buildContainerFor:s];
     s.container = container;
     UIWindow *w = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    w.tag = 8899;   // 标记：内嵌 App 窗口（hostFrame 定位时排除）
     if ([key isEqualToString:@"coremedia"]) w.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     w.rootViewController = container;
     s.window = w; s.background = NO;
@@ -255,10 +256,28 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     return c ? [NSString stringWithUTF8String:c] : @"{\"ok\":false,\"error\":\"null-json\"}";
 }
 
+#pragma mark - 宿主窗口 frame（非全屏/Stage Manager 下白条要贴在窗口内，不是屏幕边缘）
+- (CGRect)hostFrame {
+    for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
+        if (![sc isKindOfClass:[UIWindowScene class]]) continue;
+        UIWindow *best = nil;
+        for (UIWindow *w in ((UIWindowScene *)sc).windows) {
+            if (w.hidden || !w.rootViewController) continue;
+            if (w == self.barWindow || w == self.switcherWindow) continue;
+            if (w.tag == 8899) continue;                       // 内嵌 App 窗口
+            if (w.windowLevel != UIWindowLevelNormal) continue; // 只取普通层级（宿主主窗口）
+            if (!best || w.frame.size.width * w.frame.size.height > best.frame.size.width * best.frame.size.height)
+                best = w;
+        }
+        if (best) return best.frame;
+    }
+    return [UIScreen mainScreen].bounds;   // 兜底
+}
+
 #pragma mark - 动画（0.6s 非线性）
 // 白条中心点（打开/最小化动画的起止位置）
 - (CGPoint)barCenter {
-    CGRect b = [UIScreen mainScreen].bounds;
+    CGRect b = [self hostFrame];
     return CGPointMake(CGRectGetMaxX(b) - 14, CGRectGetMidY(b));
 }
 - (void)animateOpen:(UIWindow *)w {
@@ -303,7 +322,7 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     // ★ 有前台或后台 App 就显示（除了 RyConsole 本身——sessions 只含内嵌 App）
     if (self.sessions.count == 0) { [self hideSwitcherBar]; return; }
     if (self.barWindow) return;
-    CGRect sb = [UIScreen mainScreen].bounds;
+    CGRect sb = [self hostFrame];   // ★ 贴宿主窗口，不是整屏
     // 触发区加宽到 28pt（肉眼白条仍 8pt，居中），高度 160
     CGFloat touchW = 28, h = 160;
     UIWindow *bw = [[UIWindow alloc] initWithFrame:CGRectMake(CGRectGetMaxX(sb) - touchW,
@@ -334,8 +353,8 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
 - (void)showTaskSwitcherFrom:(UIViewController *)from {
     if (from) self.presenter = from;
     if (self.switcherWindow && !self.switcherWindow.hidden) return;
-    CGRect sb = [UIScreen mainScreen].bounds;
-    UIWindow *w = [[UIWindow alloc] initWithFrame:sb];
+    CGRect sb = [self hostFrame];   // ★ 菜单在宿主窗口内，贴近白条
+    UIWindow *w = [[UIWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
     w.windowLevel = UIWindowLevelAlert + 2;
     UIViewController *vc = [UIViewController new];
     vc.view.backgroundColor = [[UIColor blackColor] colorWithAlphaComponent:0.35];
