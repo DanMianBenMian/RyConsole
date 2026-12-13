@@ -3546,6 +3546,13 @@ static void installPrimitives(JSContext *ctx) {
         }
         return out;
     };
+    // CLI：指定绝对路径跑 CoreMedia PoC（同步阻塞，不开 GUI；与 GUI Run 共用链，无互斥锁）
+    ctx[@"coreMediaPoCRun"] = ^NSDictionary *(NSString *path) {
+        NSString *raw = [[RYMetricApp shared] runCoreMediaPoCAtPath:path];
+        NSData *d = [raw dataUsingEncoding:NSUTF8StringEncoding];
+        NSDictionary *j = [NSJSONSerialization JSONObjectWithData:d options:0 error:nil];
+        return j ?: @{@"ok":@NO, @"error":(raw ?: @"run-failed")};
+    };
     ctx[@"appOpen"] = ^NSDictionary *(NSString *key) {
         UIViewController *base = nil;
         for (UIScene *sc in UIApplication.sharedApplication.connectedScenes) {
