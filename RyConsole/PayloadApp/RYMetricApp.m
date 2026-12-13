@@ -29,6 +29,8 @@ typedef const char *(*RYDataFn)(void);
 @property (nonatomic, strong) NSMutableDictionary<NSString *, RYAppSession *> *sessions;
 @property (nonatomic, strong) UIWindow *barWindow;
 @property (nonatomic, strong) UIWindow *switcherWindow;
+@property (nonatomic, strong) NSTimer *barCheckTimer;
+@property (nonatomic, assign) CGRect lastBarFrame;
 @property (nonatomic, weak) UIViewController *presenter;
 @end
 
@@ -42,9 +44,17 @@ typedef const char *(*RYDataFn)(void);
 }
 - (instancetype)init {
     self = [super init];
-    if (self) { _sessions = [NSMutableDictionary dictionary]; }
+    if (self) {
+        _sessions = [NSMutableDictionary dictionary];
+        // 窗口/方向变化时即时重算白条位置
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onHostGeometryChanged)
+            name:UIDeviceOrientationDidChangeNotification object:nil];
+        [[NSNotificationCenter defaultCenter] addObserver:self selector:@selector(onHostGeometryChanged)
+            name:UIApplicationDidChangeStatusBarFrameNotification object:nil];
+    }
     return self;
 }
+- (void)onHostGeometryChanged { [self refreshSwitcherBar]; }
 
 #pragma mark - App 注册表（数据驱动）
 - (NSArray<RYAppInfo *> *)allApps {
@@ -219,7 +229,12 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
         [self refreshSwitcherBar]; [self hideSwitcher];
         return nil;
     }
-    if (s && s.window && !s.window.hidden) return nil;
+    if (s && s.window && !s.window.hidden) {
+        // ★ 已前台但可能被别的窗口压住：置于顶端
+        [s.window makeKeyAndVisible];
+        [self hideSwitcher];
+        return nil;
+    }
     if (!s) { s = [RYAppSession new]; s.info = info; self.sessions[key] = s; }
     NSString *err = nil;
     if (![self loadSession:s info:info err:&err]) return err;
@@ -334,15 +349,44 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
 }
 
 #pragma mark - 右侧小白条（有 App 打开时显示；iPhone 隐藏）
+- (CGRect)barFrameForHost:(CGRect)sb {
+    CGFloat touchW = 28, h = 160;   // 触发区加宽 28pt，肉眼白条仍 8pt
+    return CGRectMake(CGRectGetMaxX(sb) - touchW, CGRectGetMidY(sb) - h / 2, touchW, h);
+}
+// 轻量监测：白条显示期间每 0.25s 检查宿主窗口 frame，变化就更新（覆盖分屏/Stage Manager resize）
+- (void)startBarMonitor {
+    if (self.barCheckTimer) return;
+    self.lastBarFrame = [self barFrameForHost:[self hostFrame]];
+    self.barCheckTimer = [NSTimer scheduledTimerWithTimeInterval:0.25 target:self
+        selector:@selector(tickBarFrame:) userInfo:nil repeats:YES];
+    [[NSRunLoop mainRunLoop] addTimer:self.barCheckTimer forMode:UITrackingRunLoopMode];
+}
+- (void)stopBarMonitor {
+    [self.barCheckTimer invalidate]; self.barCheckTimer = nil;
+}
+- (void)tickBarFrame:(NSTimer *)t {
+    if (!self.barWindow) { [self stopBarMonitor]; return; }
+    CGRect f = [self barFrameForHost:[self hostFrame]];
+    if (!CGRectEqualToRect(f, self.lastBarFrame)) {
+        self.lastBarFrame = f;
+        self.barWindow.frame = f;   // 子 view 用相对 bounds，无需改
+    }
+}
 - (void)refreshSwitcherBar {
     // ★ 有前台或后台 App 就显示（除了 RyConsole 本身——sessions 只含内嵌 App）
     if (self.sessions.count == 0) { [self hideSwitcherBar]; return; }
-    if (self.barWindow) return;
     CGRect sb = [self hostFrame];   // ★ 贴宿主窗口，不是整屏
+    CGRect bf = [self barFrameForHost:sb];
+    // 已存在：实时重算 frame（窗口变化后不再错位）
+    if (self.barWindow) {
+        self.lastBarFrame = bf;
+        self.barWindow.frame = bf;
+        [self startBarMonitor];
+        return;
+    }
     // 触发区加宽到 28pt（肉眼白条仍 8pt，居中），高度 160
     CGFloat touchW = 28, h = 160;
-    UIWindow *bw = [[UIWindow alloc] initWithFrame:CGRectMake(CGRectGetMaxX(sb) - touchW,
-        CGRectGetMidY(sb) - h / 2, touchW, h)];
+    UIWindow *bw = [[UIWindow alloc] initWithFrame:bf];
     bw.windowLevel = UIWindowLevelAlert + 1;
     UIViewController *vc = [UIViewController new];
     vc.view.backgroundColor = [UIColor clearColor];
@@ -359,8 +403,10 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     [vc.view addSubview:hit];
     bw.rootViewController = vc; bw.hidden = NO;
     self.barWindow = bw;
+    [self startBarMonitor];
 }
 - (void)hideSwitcherBar {
+    [self stopBarMonitor];
     self.barWindow.hidden = YES; self.barWindow.rootViewController = nil; self.barWindow = nil;
 }
 - (void)onBarTap { [self showTaskSwitcherFrom:self.presenter]; }
