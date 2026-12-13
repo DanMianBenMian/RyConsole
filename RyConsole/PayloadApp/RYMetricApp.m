@@ -128,6 +128,12 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     UIViewController *container = [UIViewController new];
     container.view.backgroundColor = [UIColor clearColor];
     UIViewController *hosting = s.createVC();
+    // ★ CoreMedia PoC 源码自带 .preferredColorScheme(.dark) + 硬编码黑底；
+    //   宿主若浅色会覆盖成浅灰面板+深灰文字（配色炸）。对 coremedia 强制 dark。
+    if ([s.info.key isEqualToString:@"coremedia"]) {
+        container.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+        hosting.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
+    }
     [container addChildViewController:hosting];
     // ★ 内容全屏铺满：不占用顶部空间，避免宿主浅色顶栏与深色 App 内容撞色
     hosting.view.translatesAutoresizingMaskIntoConstraints = NO;
@@ -202,6 +208,7 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     UIViewController *container = [self buildContainerFor:s];
     s.container = container;
     UIWindow *w = [[UIWindow alloc] initWithFrame:[UIScreen mainScreen].bounds];
+    if ([key isEqualToString:@"coremedia"]) w.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     w.rootViewController = container;
     s.window = w; s.background = NO;
     w.hidden = NO; [w makeKeyAndVisible];
