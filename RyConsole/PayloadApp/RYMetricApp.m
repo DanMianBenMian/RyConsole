@@ -110,57 +110,60 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
     return YES;
 }
 
-#pragma mark - 窗口构建（内容全屏 + 红绿灯悬浮胶囊）
-- (RYAppSession *)frontSession {
-    for (RYAppSession *s in self.sessions.allValues)
-        if (!s.background && s.window && !s.window.hidden) return s;
-    return self.sessions.allValues.firstObject;
-}
-- (void)onMinimize:(UIButton *)btn {
-    RYAppSession *s = [self frontSession];
-    if (s) [self minimizeApp:s.info.key];
-}
-- (void)onClose:(UIButton *)btn {
-    RYAppSession *s = [self frontSession];
-    if (s) [self closeApp:s.info.key];
-}
+#pragma mark - 窗口构建（中性灰顶栏 + 标题 + 右上角红绿灯）
 - (UIViewController *)buildContainerFor:(RYAppSession *)s {
     UIViewController *container = [UIViewController new];
-    container.view.backgroundColor = [UIColor clearColor];
+    container.view.backgroundColor = [UIColor systemBackgroundColor];
     UIViewController *hosting = s.createVC();
-    // ★ CoreMedia PoC 源码自带 .preferredColorScheme(.dark) + 硬编码黑底；
-    //   宿主若浅色会覆盖成浅灰面板+深灰文字（配色炸）。对 coremedia 强制 dark。
+    // CoreMedia PoC 源码自带 .preferredColorScheme(.dark) + 硬编码黑底，强制 dark 保证面板/文字配色正确
     if ([s.info.key isEqualToString:@"coremedia"]) {
         container.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
         hosting.overrideUserInterfaceStyle = UIUserInterfaceStyleDark;
     }
     [container addChildViewController:hosting];
-    // ★ 内容全屏铺满：不占用顶部空间，避免宿主浅色顶栏与深色 App 内容撞色
     hosting.view.translatesAutoresizingMaskIntoConstraints = NO;
     [container.view addSubview:hosting.view];
     [NSLayoutConstraint activateConstraints:@[
-        [hosting.view.topAnchor constraintEqualToAnchor:container.view.topAnchor],
+        [hosting.view.topAnchor constraintEqualToAnchor:container.view.topAnchor constant:50],
         [hosting.view.leadingAnchor constraintEqualToAnchor:container.view.leadingAnchor],
         [hosting.view.trailingAnchor constraintEqualToAnchor:container.view.trailingAnchor],
         [hosting.view.bottomAnchor constraintEqualToAnchor:container.view.bottomAnchor],
     ]];
     [hosting didMoveToParentViewController:container];
 
-    // 红绿灯：右上角悬浮玻璃胶囊（不占布局，颜色不变：黄=最小化 红=关闭）
-    UIView *capsule = [UIView new];
-    capsule.translatesAutoresizingMaskIntoConstraints = NO;
-    capsule.layer.cornerRadius = 17;
-    capsule.clipsToBounds = YES;
-    UIBlurEffect *blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleSystemUltraThinMaterialDark];
+    // 顶栏：中性灰（固定深灰半透明 + Dark blur，浅色/深色系统下都适用，不与黑底撞色）
+    UIView *bar = [UIView new];
+    bar.translatesAutoresizingMaskIntoConstraints = NO;
+    UIBlurEffect *blur = [UIBlurEffect effectWithStyle:UIBlurEffectStyleDark];
     UIVisualEffectView *glass = [[UIVisualEffectView alloc] initWithEffect:blur];
     glass.translatesAutoresizingMaskIntoConstraints = NO;
-    [capsule addSubview:glass];
+    [bar addSubview:glass];
+    UIView *tint = [UIView new];
+    tint.translatesAutoresizingMaskIntoConstraints = NO;
+    tint.backgroundColor = [UIColor colorWithWhite:0.32 alpha:0.42];   // 中性灰
+    [bar addSubview:tint];
     [NSLayoutConstraint activateConstraints:@[
-        [glass.topAnchor constraintEqualToAnchor:capsule.topAnchor],
-        [glass.leadingAnchor constraintEqualToAnchor:capsule.leadingAnchor],
-        [glass.trailingAnchor constraintEqualToAnchor:capsule.trailingAnchor],
-        [glass.bottomAnchor constraintEqualToAnchor:capsule.bottomAnchor],
+        [glass.topAnchor constraintEqualToAnchor:bar.topAnchor], [glass.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor],
+        [glass.trailingAnchor constraintEqualToAnchor:bar.trailingAnchor], [glass.bottomAnchor constraintEqualToAnchor:bar.bottomAnchor],
+        [tint.topAnchor constraintEqualToAnchor:bar.topAnchor], [tint.leadingAnchor constraintEqualToAnchor:bar.leadingAnchor],
+        [tint.trailingAnchor constraintEqualToAnchor:bar.trailingAnchor], [tint.bottomAnchor constraintEqualToAnchor:bar.bottomAnchor],
     ]];
+
+    // App 标题居中
+    UILabel *title = [[UILabel alloc] init];
+    title.translatesAutoresizingMaskIntoConstraints = NO;
+    title.text = s.info.name; title.textAlignment = NSTextAlignmentCenter;
+    title.font = [UIFont systemFontOfSize:15 weight:UIFontWeightSemibold];
+    title.textColor = [UIColor whiteColor];
+    [bar addSubview:title];
+    [NSLayoutConstraint activateConstraints:@[
+        [title.centerXAnchor constraintEqualToAnchor:bar.centerXAnchor],
+        [title.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor],
+        [title.leadingAnchor constraintGreaterThanOrEqualToAnchor:bar.leadingAnchor constant:90],
+        [title.trailingAnchor constraintLessThanOrEqualToAnchor:bar.trailingAnchor constant:-90],
+    ]];
+
+    // 红绿灯：右上角，直接放顶栏（无胶囊包裹），颜色不变：黄=最小化 红=关闭
     NSArray *colors = @[[UIColor systemYellowColor], [UIColor systemRedColor]];
     SEL acts[] = {@selector(onMinimize:), @selector(onClose:)};
     for (int i = 0; i < 2; i++) {
@@ -170,20 +173,20 @@ static NSComparisonResult ryVerCmp(NSString *a, NSString *b) {
         dot.layer.cornerRadius = 10;
         dot.backgroundColor = colors[i];
         [dot addTarget:self action:acts[i] forControlEvents:UIControlEventTouchUpInside];
-        [capsule addSubview:dot];
+        [bar addSubview:dot];
         [NSLayoutConstraint activateConstraints:@[
             [dot.widthAnchor constraintEqualToConstant:20],
             [dot.heightAnchor constraintEqualToConstant:20],
-            [dot.centerYAnchor constraintEqualToAnchor:capsule.centerYAnchor],
-            [dot.leadingAnchor constraintEqualToAnchor:capsule.leadingAnchor constant:(7 + i * 27)],
+            [dot.centerYAnchor constraintEqualToAnchor:bar.centerYAnchor],
+            [dot.trailingAnchor constraintEqualToAnchor:bar.trailingAnchor constant:-(14 + (1 - i) * 30)],
         ]];
     }
-    [container.view addSubview:capsule];
+    [container.view addSubview:bar];
     [NSLayoutConstraint activateConstraints:@[
-        [capsule.topAnchor constraintEqualToAnchor:container.view.safeAreaLayoutGuide.topAnchor constant:8],
-        [capsule.trailingAnchor constraintEqualToAnchor:container.view.trailingAnchor constant:-14],
-        [capsule.widthAnchor constraintEqualToConstant:61],
-        [capsule.heightAnchor constraintEqualToConstant:34],
+        [bar.topAnchor constraintEqualToAnchor:container.view.topAnchor],
+        [bar.leadingAnchor constraintEqualToAnchor:container.view.leadingAnchor],
+        [bar.trailingAnchor constraintEqualToAnchor:container.view.trailingAnchor],
+        [bar.heightAnchor constraintEqualToConstant:50],
     ]];
     return container;
 }
