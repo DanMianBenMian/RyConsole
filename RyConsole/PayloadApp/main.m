@@ -3668,6 +3668,28 @@ ctx[@"runCommand"]=^NSString*(NSString *cmd){
                          @"hasMore":@(end<size), @"path":full,
                          @"b64":[chunk base64EncodedStringWithOptions:0]};
             };
+            // V2.8.1：二进制追加（配合 fileWriteB64 首块 + 后续块，实现大文件分块上传）
+            ctx[@"fileAppendB64"]=^NSDictionary*(NSString *path, NSString *b64){
+                if (![path isKindOfClass:[NSString class]] || path.length==0)
+                    return @{@"ok":@NO, @"error":@"path required"};
+                if (![b64 isKindOfClass:[NSString class]]) return @{@"ok":@NO, @"error":@"b64 required"};
+                NSData *data=[[NSData alloc] initWithBase64EncodedString:b64 options:NSDataBase64DecodingIgnoreUnknownCharacters];
+                if (!data) return @{@"ok":@NO, @"error":@"base64 decode failed"};
+                NSString *full=docPath(path);
+                NSFileManager *fm=[NSFileManager defaultManager];
+                if (![fm fileExistsAtPath:full]) [fm createFileAtPath:full contents:[NSData data] attributes:nil];
+                NSFileHandle *fh=[NSFileHandle fileHandleForWritingAtPath:full];
+                if (!fh) return @{@"ok":@NO, @"error":@"cannot open"};
+                @try {
+                    [fh seekToEndOfFile];
+                    [fh writeData:data];
+                    [fh closeFile];
+                } @catch (NSException *e) {
+                    return @{@"ok":@NO, @"error":(e.reason?:@"append failed")};
+                }
+                NSDictionary *a=[fm attributesOfItemAtPath:full error:NULL];
+                return @{@"ok":@YES, @"path":path, @"bytes":@(data.length), @"size":@([a[NSFileSize] longLongValue])};
+            };
             ctx[@"fileInfo"]=^NSDictionary*(NSString *path){
                 if (![path isKindOfClass:[NSString class]] || path.length==0)
                     return @{@"ok":@NO, @"error":@"path required"};
