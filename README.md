@@ -5,6 +5,7 @@ RyConsole 研究控制台（未签名 IPA 云构建）
 > 当前版本：**V2.7.2**（build 95，2026-12-13）
 
 ## 更新说明
+- **V2.8.1**：新增双向文件传输：iPad→Windows `ryc_autorun.py pull`、Windows→iPad `push`，每块 256KB；桥侧加 fileAppendB64 支持分块上传。bridge_help v2.3。
 - **V2.8.0**：新增结构化文件通道：fileReadB64(path,{offset,length}) 分块读回传（单次上限 512KB，防大文件崩）、fileInfo 元数据、fileCopy 沙盒内复制；CLI 可指定路径跑 PoC。bridge_help v2.2。
 - **V2.7.2**：换用真源码 ceoca69/wwdxwd 重建 CoreMedia PoC 交互 GUI（与分发 IPA 一致：Target path/Run/Run Log/Clear/Export result）；导出为 .bin/.zip 二进制文件（非日志 txt），CLI 返回 run.log + 产物 base64。
 - **V2.7.1**：重建 CoreMedia PoC 的交互式 GUI（与分发 IPA 一致：Target path 输入框 / Run / Run Log / Clear / Export result）——之前误用了 GitHub 极简版源码（自动跑、只有 done），现改为交互版 dylib；CLI 独立附加不变。
