@@ -3626,6 +3626,78 @@ ctx[@"runCommand"]=^NSString*(NSString *cmd){
                 return ok ? @{@"ok":@YES, @"path":path, @"bytes":@(data.length)}
                           : @{@"ok":@NO, @"error":(e.localizedDescription ?: @"write failed")};
             };
+            // V2.7.3：结构化文件回传通道 —— 读/写/回传统一走二进制 + base64，避免 readFile 的 UTF8 字符串
+            //   大文件一次性塞进 eval 返回会崩，故 fileReadB64 支持 offset/length 分块（默认上限 512KB）。
+            ctx[@"fileReadB64"]=^NSDictionary*(NSString *path, NSDictionary *opts){
+                if (![path isKindOfClass:[NSString class]] || path.length==0)
+                    return @{@"ok":@NO, @"error":@"path required"};
+                NSString *full=docPath(path);
+                NSFileManager *fm=[NSFileManager defaultManager];
+                NSDictionary *attr=[fm attributesOfItemAtPath:full error:NULL];
+                if (!attr) return @{@"ok":@NO, @"error":@"not found", @"path":full};
+                BOOL isDir=[attr[NSFileType] isEqualToString:NSFileTypeDirectory];
+                if (isDir) return @{@"ok":@NO, @"error":@"is directory", @"path":full};
+                NSInteger size=[attr[NSFileSize] integerValue];
+                NSInteger offset=0, length=size;
+                if ([opts isKindOfClass:[NSDictionary class]]) {
+                    id o=opts[@"offset"], l=opts[@"length"];
+                    if ([o isKindOfClass:[NSNumber class]]) offset=[o integerValue];
+                    if ([l isKindOfClass:[NSNumber class]]) length=[l integerValue];
+                }
+                if (offset<0) offset=0;
+                if (offset>size) offset=size;
+                if (length<0) length=0;
+                if (length>512*1024) length=512*1024;   // ★ 单次上限：防止大 base64 撑爆 JSContext
+                NSInteger avail=size-offset;
+                if (length>avail) length=avail;
+                NSData *chunk=nil;
+                if (length>0) {
+                    NSFileHandle *fh=[NSFileHandle fileHandleForReadingAtPath:full];
+                    if (!fh) return @{@"ok":@NO, @"error":@"cannot open"};
+                    @try {
+                        [fh seekToFileOffset:offset];
+                        chunk=[fh readDataOfLength:length];
+                        [fh closeFile];
+                    } @catch (NSException *e) {
+                        return @{@"ok":@NO, @"error":(e.reason?:@"read failed")};
+                    }
+                } else chunk=[NSData data];
+                NSInteger end=offset+chunk.length;
+                return @{@"ok":@YES, @"name":[full lastPathComponent], @"size":@(size),
+                         @"bytes":@(chunk.length), @"offset":@(offset), @"end":@(end),
+                         @"hasMore":@(end<size), @"path":full,
+                         @"b64":[chunk base64EncodedStringWithOptions:0]};
+            };
+            ctx[@"fileInfo"]=^NSDictionary*(NSString *path){
+                if (![path isKindOfClass:[NSString class]] || path.length==0)
+                    return @{@"ok":@NO, @"error":@"path required"};
+                NSString *full=docPath(path);
+                NSFileManager *fm=[NSFileManager defaultManager];
+                NSDictionary *attr=[fm attributesOfItemAtPath:full error:NULL];
+                if (!attr) return @{@"ok":@NO, @"exists":@NO, @"path":full};
+                BOOL isDir=[attr[NSFileType] isEqualToString:NSFileTypeDirectory];
+                NSDate *mt=attr[NSFileModificationDate];
+                return @{@"ok":@YES, @"exists":@YES, @"name":[full lastPathComponent], @"path":full,
+                         @"size":@([attr[NSFileSize] longLongValue]), @"isDir":@(isDir),
+                         @"mtime":@(mt ? [mt timeIntervalSince1970] : 0)};
+            };
+            ctx[@"fileCopy"]=^NSDictionary*(NSString *src, NSString *dst){
+                if (![src isKindOfClass:[NSString class]] || ![dst isKindOfClass:[NSString class]])
+                    return @{@"ok":@NO, @"error":@"src/dst required"};
+                NSString *full=docPath(dst);
+                [[NSFileManager defaultManager] createDirectoryAtPath:[full stringByDeletingLastPathComponent]
+                                          withIntermediateDirectories:YES attributes:nil error:nil];
+                NSError *e=nil;
+                BOOL ok=[[NSFileManager defaultManager] copyItemAtPath:docPath(src) toPath:full error:&e];
+                if (!ok) {
+                    // 覆盖式复制：目标已存在时先删再拷
+                    [[NSFileManager defaultManager] removeItemAtPath:full error:nil];
+                    ok=[[NSFileManager defaultManager] copyItemAtPath:docPath(src) toPath:full error:&e];
+                }
+                if (!ok) return @{@"ok":@NO, @"error":(e.localizedDescription?:@"copy failed")};
+                NSDictionary *a=[[NSFileManager defaultManager] attributesOfItemAtPath:full error:NULL];
+                return @{@"ok":@YES, @"src":src, @"dst":dst, @"bytes":@([a[NSFileSize] longLongValue])};
+            };
             ctx[@"listDir"]=^NSString*(NSString *path){
                 NSError *e; NSArray *f=[[NSFileManager defaultManager] contentsOfDirectoryAtPath:docPath(path) error:&e];
                 return f?[f componentsJoinedByString:@"\n"]:[NSString stringWithFormat:@"[listDir error] %@",e.localizedDescription];
