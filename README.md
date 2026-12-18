@@ -5,6 +5,7 @@ RyConsole 研究控制台（未签名 IPA 云构建）
 > 当前版本：**V2.7.2**（build 95，2026-12-13）
 
 ## 更新说明
+- **V2.8.0**：新增结构化文件通道：fileReadB64(path,{offset,length}) 分块读回传（单次上限 512KB，防大文件崩）、fileInfo 元数据、fileCopy 沙盒内复制；CLI 可指定路径跑 PoC。bridge_help v2.2。
 - **V2.7.2**：换用真源码 ceoca69/wwdxwd 重建 CoreMedia PoC 交互 GUI（与分发 IPA 一致：Target path/Run/Run Log/Clear/Export result）；导出为 .bin/.zip 二进制文件（非日志 txt），CLI 返回 run.log + 产物 base64。
 - **V2.7.1**：重建 CoreMedia PoC 的交互式 GUI（与分发 IPA 一致：Target path 输入框 / Run / Run Log / Clear / Export result）——之前误用了 GitHub 极简版源码（自动跑、只有 done），现改为交互版 dylib；CLI 独立附加不变。
 - **V2.7.0**：修复 PoC GUI（Auto Layout）；App 选项卡位置冲突修复；动画全改 0.6s 非线性（打开从白条飞出/最小化飞入白条/关闭向中心收紧）；菜单纵向贴近白条；iPhone 隐藏白条、扩大触发区；有前台 App 也显示白条；多任务选 RyConsole = 最小化保留后台；资源页去图标；删除最小化提示。
