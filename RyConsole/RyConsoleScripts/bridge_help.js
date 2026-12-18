@@ -8,7 +8,7 @@
 //   primHelp("iokitMap")      → 单个桥完整说明（含参数范围/返回/常见错误）
 //   primErrors()              → 错误约定总说明（返回值形态 / 错误串格式 / kr 怎么读）
 //   primMissing()             → 还没做成自解释错误的桥（诚实清单）
-var HELP_VERSION = "bridge_help v2.1 (build 2026-12-12 · multi-app + CoreMedia PoC)";
+var HELP_VERSION = "bridge_help v2.2 (build 2026-12-18 · file IO channel + CoreMedia PoC)";
 var BRIDGE_VERSION = "v1.2 (build 2026-12-05)";
 if (typeof RYC_BRIDGES === "undefined") { var RYC_BRIDGES = {}; }
 RYC_BRIDGES["bridge_help"] = BRIDGE_VERSION;
@@ -1059,10 +1059,20 @@ var PRIM_DOC = [
     errs: "dylib 未加载 / trace 失败 → {ok:false,error}",
     hint: "V2.6.8：MetricMeasurement 非越狱进程监控（私有 MetricMeasurement.framework trace）。CLI 只返回数据；要 GUI 用 mmOpen()（全屏窗口，红绿灯最小化/关闭，最小化后有诊断悬浮球可再开）。例：mmProcesses({search:'SpringBoard'}) / mmProcesses({sort:'-mem',limit:10})。" },
   { cat: "诊断", name: "appList / appOpen / appMinimize / appClose / coreMediaPoC", sig: "appList({applicable?}) / appOpen(key) / coreMediaPoC({export?})", err: "ok",
-    args: [{ n: "opts", t: "object", r: "appList:{applicable:true}=只列当前系统可用；coreMediaPoC:{export:true}=把 wave4_* 产物以 base64 一起回传" }],
-    ret: "appList→{ok,count,apps:[{key,name,opened,background,...}]}；coreMediaPoC→{ok,...,artifacts:[{name,size,b64}]}",
+    args: [{ n: "opts", t: "object", r: "appList:{applicable:true}=只列当前系统可用；coreMediaPoC:{export:true}=重新扫描 Documents 下 .bin/.zip 产物" }],
+    ret: "appList→{ok,count,apps:[{key,name,opened,background,...}]}；coreMediaPoC→{ok,log(run.log),artifacts:[{name,size,ext,path,b64}]}",
     errs: "dylib 未加载 / 产物未生成 → {ok:false,error}",
-    hint: "V2.6.9：内置 App 数据命令（只回数据不开 GUI）。key: 'metric'=MetricMeasurement, 'coremedia'=CoreMedia PoC(CVE-2026-112706)。appOpen(key) 才开 GUI。PoC 产物自动落盘 Documents/wave4_*，用 export:true 取回。mmProcesses/mmOpen 为兼容别名。" },
+    hint: "V2.7.1：内置 App 数据命令（只回数据不开 GUI）。key: 'metric'=MetricMeasurement, 'coremedia'=CoreMedia PoC(CVE-2026-112706)。PoC 产物是恢复的 .bin/.zip 二进制（非 txt），run.log 只是日志。mmProcesses/mmOpen 为兼容别名。" },
+  { cat: "诊断", name: "coreMediaPoCRun", sig: "coreMediaPoCRun(path)", err: "ok",
+    args: [{ n: "path", t: "string", r: "绝对路径；非绝对路径返回 {ok:false,log:'Invalid target...'}" }],
+    ret: "{ok,path,log,artifacts:[{name,size,ext,path,b64}]}",
+    errs: "路径非法 / dylib 旧版无导出 → {ok:false,error}",
+    hint: "V2.7.2：指定绝对路径跑 CoreMedia PoC（同步阻塞，不开 GUI；与 GUI Run 共用链，无互斥锁）。" },
+  { cat: "文件", name: "fileReadB64 / fileInfo / fileCopy", sig: "fileReadB64(path,{offset?,length?}) / fileInfo(path) / fileCopy(src,dst)", err: "ok",
+    args: [{ n: "path", t: "string", r: "相对路径基于 Documents，绝对路径直用" }, { n: "opts", t: "object", r: "fileReadB64:{offset,length} 分块读（单次上限 512KB）" }],
+    ret: "fileReadB64→{ok,name,size,bytes,offset,end,hasMore,path,b64}；fileInfo→{ok,exists,name,size,isDir,mtime}；fileCopy→{ok,src,dst,bytes}",
+    errs: "文件不存在 / 是目录 / 不能打开 → {ok:false,error}",
+    hint: "V2.8.0：结构化二进制文件通道。★大文件必须分块（hasMore 为 true 时用 offset=end 续读），避免整文件 base64 塞进 eval 返回导致崩溃。配套 fileWriteB64（写二进制）/ listDir / fileExists / fileSize / fileAppend / fileDelete。" },
 ];
 
 function _hpMatch(e, f) {
